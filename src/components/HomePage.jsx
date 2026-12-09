@@ -143,9 +143,18 @@ const StatusBars = ({ status }) => (
 
 const isYouTubeLink = (url) => /(?:youtube\.com\/watch|youtu\.be\/|youtube\.com\/shorts)/.test(url || '');
 
+// A status the database cannot hold yet lives in this browser, so bring
+// those back over the songs as they load
+const withLocalStatus = (list) => {
+  const local = loadAllSettings();
+  return list.map(song => (
+    local[song.id]?.status ? { ...song, status: local[song.id].status } : song
+  ));
+};
+
 export default function HomePage({ onPracticeText, selectedTagId = 'all', onSelectTag, isDarkMode, onToggleDarkMode }) {
   const [tags, setTags] = useState(() => getCachedTags() || []);
-  const [songs, setSongs] = useState(() => getCachedTexts() || []);
+  const [songs, setSongs] = useState(() => withLocalStatus(getCachedTexts() || []));
   const [search, setSearch] = useState('');
   const [sortKey, setSortKey] = useState(() => localStorage.getItem(SORT_STORAGE_KEY) || 'recent');
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
@@ -172,23 +181,19 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
 
   const [tagDialog, setTagDialog] = useState(null); // { mode: 'new' | 'edit', id, name }
 
-  // A status the database cannot hold yet lives in this browser, so bring
-  // those back over the songs as they load
-  const withLocalStatus = (list) => {
-    const local = loadAllSettings();
-    return list.map(song => (
-      song.status && song.status !== 'new' ? song : { ...song, status: local[song.id]?.status || song.status }
-    ));
-  };
 
-  // A status kept in this browser moves up to the song once the column exists.
-  // The first refusal means it still does not, so there is no point in more.
+  // A status kept in this browser moves up to the song once the database
+  // will take it, and is then forgotten here so the song's own status rules.
+  // The first refusal means it still will not, so there is no point in more.
   const promoteLocalStatuses = async (list) => {
     const local = loadAllSettings();
-    const waiting = list.filter(song => local[song.id]?.status && local[song.id].status !== song.status);
+    const waiting = list.filter(song => local[song.id]?.status);
     for (const song of waiting) {
       try {
-        await updateText(song.id, { status: local[song.id].status });
+        if (local[song.id].status !== song.status) {
+          await updateText(song.id, { status: local[song.id].status });
+        }
+        saveSettings(song.id, { status: undefined });
       } catch {
         return;
       }
@@ -392,14 +397,10 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
     try {
       await updateText(song.id, { status: next });
     } catch (error) {
-      // Without its column the status is kept in this browser rather than lost
-      if (isMissingColumn(error)) {
-        saveSettings(song.id, { status: next });
-        return;
-      }
-      console.error('[HomePage] Could not save the status:', error);
-      setSongs(list => list.map(item => item.id === song.id ? { ...item, status: previous } : item));
-      alert('Could not save the status.');
+      // Without its column, or with the database out of reach, the status is
+      // kept in this browser and moved up to the song when the next save works
+      if (!isMissingColumn(error)) console.warn('[HomePage] Status kept in this browser for now:', error?.message || error);
+      saveSettings(song.id, { status: next });
     }
   };
 

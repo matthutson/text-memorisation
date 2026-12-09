@@ -296,7 +296,10 @@ export const getText = async (id, { refresh = false } = {}) => {
 
   if (error) {
     console.error('Error fetching text:', error);
-    return cached?.data || null;
+    if (cached?.data) return cached.data;
+    // A song opened in a new tab has no copy of its own yet, but the song
+    // list kept from the last visit has every song in it
+    return getCache('texts_all')?.data?.find(text => text.id === id) || null;
   }
 
   const result = mapText(data);

@@ -900,10 +900,16 @@ textarea::placeholder {
  */
 button:not([class*="rt-"]):not([data-radix-collection-item]) {
   cursor: pointer;
+  /* No browser bevel: a button that wants a border asks for one by class */
+  border-style: none;
   outline: inherit;
   border-radius: 0.75rem;
   /* rounded-xl */
   transition: all 0.2s ease;
+}
+
+button:not([class*="rt-"]):not([data-radix-collection-item])[class*="border"] {
+  border-style: solid;
 }
 
 /*
