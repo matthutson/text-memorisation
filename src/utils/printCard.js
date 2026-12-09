@@ -386,13 +386,14 @@ const FIT_SCRIPT = `
     return 0;
   }
 
-  // The largest type, up to a comfortable size, at which every line still fits across
-  function largestAcross(columns) {
-    for (var size = 10; size >= 6.001; size -= 0.25) {
+  // The largest type, from a comfortable size down to the smallest worth
+  // reading, at which every line still fits across. 0 when none does.
+  function largestAcross(columns, smallest) {
+    for (var size = 10; size >= smallest - 0.001; size -= 0.25) {
       setLayout(first, columns, size);
       if (linesFit(first)) return size;
     }
-    return 6;
+    return 0;
   }
 
   function newCard(columns, size) {
@@ -462,7 +463,7 @@ const FIT_SCRIPT = `
     var mode = document.body.getAttribute('data-columns') || 'auto';
     var one = mode === '2' ? 0 : largestOnOne(1, 12, 7.5);
     var two = mode === '1' ? 0 : largestOnOne(2, 10, 6.5);
-    var columns, size, cards = 1;
+    var columns, size, cards = 1, narrowed = false;
 
     // Two columns only when they buy noticeably larger type
     if (one && (mode === '1' || one >= two - 0.75)) {
@@ -474,14 +475,22 @@ const FIT_SCRIPT = `
     } else {
       // Not one card's worth: more cards, at type every line fits across
       columns = mode === '2' ? 2 : 1;
-      size = largestAcross(columns);
+      size = largestAcross(columns, 7);
+      if (!size && columns === 2) {
+        // Lines this long would be cut by two columns: use one instead
+        columns = 1;
+        narrowed = true;
+        size = largestAcross(1, 7);
+      }
+      if (!size) size = largestAcross(1, 5) || 5;
       cards = paginate(columns, size);
     }
 
     var note = document.getElementById('fit-note');
     if (note) {
       note.textContent = (cards > 1 ? cards + ' cards, ' : '') +
-        (columns === 2 ? 'two columns, ' : 'one column, ') + size + ' pt';
+        (columns === 2 ? 'two columns, ' : 'one column, ') + size + ' pt' +
+        (narrowed ? ' (the lines are too long for two)' : '');
     }
   }
 
