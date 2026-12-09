@@ -5,7 +5,7 @@
 // monospaced face, because a chord sits over the syllable it is played on and
 // only fixed-width letters keep it there. The type then shrinks, or the song
 // splits into two columns, until everything fits; a song too long for one card
-// flows on to a second.
+// is laid out over as many cards as it needs, each a whole A5 card.
 //
 // The card opens in its own tab as a preview with a Print button, so the same
 // page serves for printing on card and for saving a PDF.
@@ -243,8 +243,6 @@ const STYLES = `
     overflow: hidden;
     position: relative;
   }
-  /* Too long for one card: the song runs on, with the page margins doing the work */
-  .card.flows { height: auto; min-height: 210mm; overflow: visible; }
 
   header { flex: none; padding-bottom: 3.2mm; margin-bottom: 4mm; border-bottom: 0.6pt solid var(--ink); }
   .top { display: flex; align-items: flex-start; gap: 4mm; }
@@ -284,7 +282,6 @@ const STYLES = `
     overflow: hidden;
   }
   .card.cols-2 .body { column-count: 2; column-rule: 0.4pt solid var(--rule); }
-  .card.flows .body { overflow: visible; column-fill: balance; }
 
   .stanza { margin: 0 0 0.85em; break-inside: avoid; }
   .stanza:last-child { margin-bottom: 0; }
@@ -314,7 +311,10 @@ const STYLES = `
     border-top: 0.4pt solid var(--rule);
     font-size: 6.5pt; color: #a1a1aa; letter-spacing: 0.04em;
   }
-  .card.flows footer { display: none; }
+  /* The cards after the first carry the title small, not the whole header */
+  header.more { display: flex; justify-content: space-between; align-items: baseline; gap: 4mm; padding-bottom: 2mm; margin-bottom: 3.5mm; border-bottom-width: 0.4pt; }
+  header.more .name { font-family: var(--serif); font-size: 11pt; font-weight: 600; }
+  header.more .of { font-size: 7pt; color: var(--soft); letter-spacing: 0.08em; text-transform: uppercase; }
 
   .empty { color: var(--soft); font-family: var(--sans); font-style: italic; }
 
@@ -322,67 +322,166 @@ const STYLES = `
     body { background: none; }
     .bar, .tip { display: none; }
     .stage { display: block; padding: 0; }
-    .card { box-shadow: none; page-break-after: always; break-after: page; }
+    /* A hair under A5, so rounding never pushes a blank page out */
+    .card { box-shadow: none; height: 209.5mm; page-break-after: always; break-after: page; }
     .card:last-child { page-break-after: auto; break-after: auto; }
   }
 `;
 
-// Runs inside the card's own page: finds the largest type that fits
+// Runs inside the card's own page: finds the largest type that fits, and
+// deals a song too long for one card out over several
 const FIT_SCRIPT = `
 (function () {
-  var card = document.querySelector('.card');
-  var body = card.querySelector('.body');
-  var flowRule = document.getElementById('flow-page');
+  var stage = document.querySelector('.stage');
+  var first = stage.querySelector('.card');
+  var title = first.querySelector('h1').textContent;
+  // The song as written, kept aside: every layout starts again from these
+  var originals = Array.prototype.slice.call(first.querySelector('.body').children)
+    .map(function (node) { return node.cloneNode(true); });
 
-  function fits() {
-    if (body.scrollHeight > body.clientHeight + 1) return false;
-    if (body.scrollWidth > body.clientWidth + 1) return false;
-    var column = card.classList.contains('cols-2')
+  function bodyOf(card) { return card.querySelector('.body'); }
+
+  function columnWidth(card) {
+    var body = bodyOf(card);
+    return card.classList.contains('cols-2')
       ? (body.clientWidth - parseFloat(getComputedStyle(body).columnGap)) / 2
       : body.clientWidth;
-    var spans = body.querySelectorAll('.ln span');
+  }
+
+  // Every line fits across its column
+  function linesFit(card) {
+    var column = columnWidth(card);
+    var spans = bodyOf(card).querySelectorAll('.ln span');
     for (var i = 0; i < spans.length; i++) {
       if (spans[i].offsetParent && spans[i].offsetWidth > column + 0.5) return false;
     }
     return true;
   }
 
-  function largest(columns, from, to) {
+  // Nothing runs off the bottom (or, in columns, off the side)
+  function heightFits(card) {
+    var body = bodyOf(card);
+    return body.scrollHeight <= body.clientHeight + 1 && body.scrollWidth <= body.clientWidth + 1;
+  }
+
+  function setLayout(card, columns, size) {
     card.classList.toggle('cols-2', columns === 2);
+    bodyOf(card).style.setProperty('--size', size + 'pt');
+  }
+
+  // Back to one card holding the whole song
+  function reset() {
+    var cards = stage.querySelectorAll('.card');
+    for (var i = 1; i < cards.length; i++) cards[i].remove();
+    var body = bodyOf(first);
+    body.innerHTML = '';
+    originals.forEach(function (node) { body.appendChild(node.cloneNode(true)); });
+  }
+
+  function largestOnOne(columns, from, to) {
     for (var size = from; size >= to - 0.001; size -= 0.25) {
-      body.style.setProperty('--size', size + 'pt');
-      if (fits()) return size;
+      setLayout(first, columns, size);
+      if (heightFits(first) && linesFit(first)) return size;
     }
     return 0;
   }
 
-  function fit() {
-    card.classList.remove('flows');
-    body.style.columnFill = '';
-    flowRule.media = 'not all';
-    var mode = document.body.getAttribute('data-columns') || 'auto';
-    var one = mode === '2' ? 0 : largest(1, 12, 7.5);
-    var two = mode === '1' ? 0 : largest(2, 10, 6.5);
-    // Two columns only when they buy noticeably larger type
-    if (one && (one >= two - 0.75 || mode === '1')) {
-      largest(1, one, one);
-    } else if (two) {
-      largest(2, two, two);
-      // Measured filling the first column; shown with the columns evened out
-      body.style.columnFill = 'balance';
-    } else {
-      // Nothing fits one card: run on to more, at a size that reads easily
-      card.classList.toggle('cols-2', mode === '2');
-      body.style.setProperty('--size', '9.5pt');
-      card.classList.add('flows');
-      flowRule.media = 'print';
+  // The largest type, up to a comfortable size, at which every line still fits across
+  function largestAcross(columns) {
+    for (var size = 10; size >= 6.001; size -= 0.25) {
+      setLayout(first, columns, size);
+      if (linesFit(first)) return size;
     }
+    return 6;
+  }
+
+  function newCard(columns, size) {
+    var card = document.createElement('article');
+    card.className = 'card';
+    card.innerHTML = '<header class="more"><span class="name"></span><span class="of"></span></header>' +
+      '<main class="body"></main>' + first.querySelector('footer').outerHTML;
+    card.querySelector('.name').textContent = title;
+    stage.appendChild(card);
+    setLayout(card, columns, size);
+    return card;
+  }
+
+  // Deal the stanzas out over as many cards as they need. A stanza stays
+  // whole where it can; one taller than a card breaks between its lines.
+  function paginate(columns, size) {
+    var stanzas = Array.prototype.slice.call(bodyOf(first).children);
+    bodyOf(first).innerHTML = '';
+    setLayout(first, columns, size);
+    var card = first;
+
+    function place(node) {
+      bodyOf(card).appendChild(node);
+      if (heightFits(card)) return true;
+      bodyOf(card).removeChild(node);
+      return false;
+    }
+
+    stanzas.forEach(function (stanza) {
+      if (place(stanza)) return;
+      if (bodyOf(card).children.length) {
+        card = newCard(columns, size);
+        if (place(stanza)) return;
+      }
+      var label = stanza.querySelector('h2');
+      var shell = function () {
+        var part = document.createElement('section');
+        part.className = 'stanza';
+        if (label) part.appendChild(label.cloneNode(true));
+        bodyOf(card).appendChild(part);
+        return part;
+      };
+      var part = shell();
+      Array.prototype.slice.call(stanza.querySelectorAll('.unit')).forEach(function (unit) {
+        part.appendChild(unit);
+        if (!heightFits(card) && part.querySelectorAll('.unit').length > 1) {
+          part.removeChild(unit);
+          card = newCard(columns, size);
+          part = shell();
+          part.appendChild(unit);
+        }
+      });
+    });
+
+    var cards = stage.querySelectorAll('.card');
+    for (var i = 0; i < cards.length; i++) {
+      var count = cards[i].querySelector('footer .count');
+      if (count) count.textContent = cards.length > 1 ? 'Card ' + (i + 1) + ' of ' + cards.length + ' · ' : '';
+      var of = cards[i].querySelector('header.more .of');
+      if (of) of.textContent = (i + 1) + ' / ' + cards.length;
+    }
+    return cards.length;
+  }
+
+  function fit() {
+    reset();
+    var mode = document.body.getAttribute('data-columns') || 'auto';
+    var one = mode === '2' ? 0 : largestOnOne(1, 12, 7.5);
+    var two = mode === '1' ? 0 : largestOnOne(2, 10, 6.5);
+    var columns, size, cards = 1;
+
+    // Two columns only when they buy noticeably larger type
+    if (one && (mode === '1' || one >= two - 0.75)) {
+      columns = 1; size = one;
+      setLayout(first, 1, one);
+    } else if (two) {
+      columns = 2; size = two;
+      setLayout(first, 2, two);
+    } else {
+      // Not one card's worth: more cards, at type every line fits across
+      columns = mode === '2' ? 2 : 1;
+      size = largestAcross(columns);
+      cards = paginate(columns, size);
+    }
+
     var note = document.getElementById('fit-note');
     if (note) {
-      var size = parseFloat(body.style.getPropertyValue('--size'));
-      note.textContent = card.classList.contains('flows')
-        ? 'Runs over more than one card'
-        : (card.classList.contains('cols-2') ? 'Two columns, ' : 'One column, ') + size + ' pt';
+      note.textContent = (cards > 1 ? cards + ' cards, ' : '') +
+        (columns === 2 ? 'two columns, ' : 'one column, ') + size + ' pt';
     }
   }
 
@@ -399,10 +498,12 @@ const FIT_SCRIPT = `
   var hiding = document.getElementById('hiding-toggle');
   if (hiding) hiding.addEventListener('change', function (event) {
     var hide = event.target.checked;
-    var spans = document.querySelectorAll('[data-full]');
-    for (var i = 0; i < spans.length; i++) {
-      spans[i].textContent = spans[i].getAttribute(hide ? 'data-hidden' : 'data-full');
-    }
+    originals.forEach(function (node) {
+      var spans = node.querySelectorAll('[data-full]');
+      for (var i = 0; i < spans.length; i++) {
+        spans[i].textContent = spans[i].getAttribute(hide ? 'data-hidden' : 'data-full');
+      }
+    });
     document.body.classList.toggle('all-shown', !hide);
     fit();
   });
@@ -448,7 +549,6 @@ export function cardHtml(song, { transpose = 0, visibility = 100, anchorWords = 
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escape(title)}${song?.artist ? ` — ${escape(song.artist)}` : ''} · A5 card</title>
 <style>${STYLES}</style>
-<style id="flow-page" media="not all">@page { size: A5 portrait; margin: 11mm 11mm 10mm; } .card.flows { padding: 0; min-height: 0; }</style>
 </head>
 <body data-columns="auto">
   <div class="bar">
@@ -478,7 +578,7 @@ export function cardHtml(song, { transpose = 0, visibility = 100, anchorWords = 
         ${facts.length ? `<dl class="facts">${facts.join('')}</dl>` : ''}
       </header>
       <main class="body">${body}</main>
-      <footer><span>${escape(title)}${song?.artist ? ` · ${escape(song.artist)}` : ''}</span><span>${escape(printed)}</span></footer>
+      <footer><span>${escape(title)}${song?.artist ? ` · ${escape(song.artist)}` : ''}</span><span><span class="count"></span>${escape(printed)}</span></footer>
     </article>
   </div>
 <script>${FIT_SCRIPT}</script>
