@@ -11,6 +11,7 @@ import { hasTiming, positionAt, timeAt, toAnchors, withAnchors } from '../utils/
 import { transposeChordText, prefersFlats, formatSteps } from '../utils/chords';
 import { track } from '../utils/usage';
 import usePracticeSession from '../hooks/usePracticeSession';
+import { exportCard } from '../utils/printCard';
 
 export default function TextMemorisationApp({ initialText = '', textData, onExit, onTextDataUpdate, isDarkMode, onToggleDarkMode }) {
   // How this song was left last time it was practised
@@ -1585,6 +1586,23 @@ export default function TextMemorisationApp({ initialText = '', textData, onExit
                       <path d="M6 9l6 6 6-6" />
                     </svg>
                   </button>
+                )}
+
+                {/* Print the song as an A5 card, in the key it is being played in */}
+                {textData && (
+                  <Tooltip content="Print as an A5 card">
+                    <button
+                      onClick={() => { exportCard({ ...textData, content: text }, { transpose }); track('song.print', 'practice'); }}
+                      aria-label="Print as an A5 card"
+                      className={`flex items-center justify-center px-2 -my-2 transition-colors ${isDarkMode ? 'text-gray-300 hover:bg-gray-700' : 'text-gray-700 hover:bg-gray-100'}`}
+                    >
+                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                        <path d="M6 9V3h12v6" />
+                        <rect x="3" y="9" width="18" height="8" rx="2" />
+                        <path d="M6 14h12v7H6z" />
+                      </svg>
+                    </button>
+                  </Tooltip>
                 )}
 
                 <Tooltip content={isDarkMode ? 'Light mode' : 'Dark mode'}>

@@ -35,7 +35,8 @@ import {
 import QuillEditor from './QuillEditor';
 import TallyMarks from './TallyMarks';
 import JukeboxView from './JukeboxView';
-import { loadAllSettings, saveSettings } from '../utils/practiceSettings';
+import { loadAllSettings, loadSettings, saveSettings } from '../utils/practiceSettings';
+import { exportCard } from '../utils/printCard';
 import { countFor as tallyFor, forgetPractice, loadTally } from '../utils/practiceTally';
 import { PRACTICE_MINUTES } from '../hooks/usePracticeSession';
 
@@ -365,6 +366,13 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
     const next = current.includes(tagId) ? current.filter(id => id !== tagId) : [...current, tagId];
     setSongs(list => list.map(item => item.id === song.id ? { ...item, tagIds: next } : item));
     await withTagErrors(() => setTextTags(song.id, next));
+  };
+
+  // The card is printed in the key the song was last practised in
+  const printSong = (song) => {
+    const transpose = Number(loadSettings(song.id).transpose) || 0;
+    exportCard(song, { transpose: Math.max(-11, Math.min(11, Math.round(transpose))) });
+    track('song.print', 'list');
   };
 
   /** Put a song at a given status, wherever the status can be kept */
@@ -725,6 +733,7 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
                         </DropdownMenu.Trigger>
                         <DropdownMenu.Content size="1">
                           <DropdownMenu.Item onSelect={() => openEditSong(song)}>Edit</DropdownMenu.Item>
+                          <DropdownMenu.Item onSelect={() => printSong(song)}>Print A5 card</DropdownMenu.Item>
                           {tags.length > 0 && (
                             <DropdownMenu.Sub>
                               <DropdownMenu.SubTrigger>Tags</DropdownMenu.SubTrigger>
