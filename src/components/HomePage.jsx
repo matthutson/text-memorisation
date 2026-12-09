@@ -37,6 +37,7 @@ import TallyMarks from './TallyMarks';
 import JukeboxView from './JukeboxView';
 import { loadAllSettings, loadSettings, saveSettings } from '../utils/practiceSettings';
 import { exportCard } from '../utils/printCard';
+import { songPath, wantsNewTab } from '../utils/songLinks';
 import { countFor as tallyFor, forgetPractice, loadTally } from '../utils/practiceTally';
 import { PRACTICE_MINUTES } from '../hooks/usePracticeSession';
 
@@ -422,6 +423,24 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
     onPracticeText(song);
   };
 
+  // A song in a tab of its own, leaving this list where it is
+  const openSongInNewTab = (song) => {
+    track('song.practice', 'new-tab');
+    openSong(song);
+    window.open(songPath(song), '_blank', 'noopener');
+  };
+
+  // The Practice link opens in place, unless asked for a new tab
+  const handlePracticeClick = (event, song) => {
+    if (wantsNewTab(event)) {
+      track('song.practice', 'new-tab');
+      openSong(song);
+      return;
+    }
+    event.preventDefault();
+    practiseSong(song);
+  };
+
   // From the player, the song has already been counted as opened, so going to
   // its words is a change of view rather than a second practice
   const goToPractice = (song) => {
@@ -693,6 +712,7 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
               onSongOpened={openSong}
               onPractised={setTally}
               onOpenPractice={goToPractice}
+              practicePath={songPath}
               onDataChanged={loadData}
               silentCount={visibleSongs.length - playableSongs.length}
             />
@@ -741,6 +761,7 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
                         </DropdownMenu.Trigger>
                         <DropdownMenu.Content size="1">
                           <DropdownMenu.Item onSelect={() => openEditSong(song)}>Edit</DropdownMenu.Item>
+                          <DropdownMenu.Item onSelect={() => openSongInNewTab(song)}>Open in new tab</DropdownMenu.Item>
                           <DropdownMenu.Item onSelect={() => printSong(song)}>Print A5 card</DropdownMenu.Item>
                           {tags.length > 0 && (
                             <DropdownMenu.Sub>
@@ -832,7 +853,16 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
                       </Flex>
                     )}
 
-                    <Button onClick={() => practiseSong(song)}>Practice</Button>
+                    <Button asChild>
+                      <a
+                        href={songPath(song)}
+                        onClick={(event) => handlePracticeClick(event, song)}
+                        onAuxClick={(event) => { if (event.button === 1) handlePracticeClick(event, song); }}
+                        style={{ textDecoration: 'none' }}
+                      >
+                        Practice
+                      </a>
+                    </Button>
                   </Flex>
                 </Card>
               ))}

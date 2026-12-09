@@ -4,6 +4,7 @@ import SongPlayer from './SongPlayer';
 import StemPlayerWrapper from './StemPlayerWrapper';
 import { track } from '../utils/usage';
 import usePracticeSession from '../hooks/usePracticeSession';
+import { wantsNewTab } from '../utils/songLinks';
 
 //
 // The player-first view: one song at a time, the whole transport and the mixer,
@@ -56,6 +57,7 @@ export default function JukeboxView({
   onSongOpened,
   onPractised,
   onOpenPractice,
+  practicePath,
   onDataChanged,
   silentCount = 0
 }) {
@@ -64,6 +66,16 @@ export default function JukeboxView({
   // list is recalculated: a shuffle that reshuffled itself on every render
   // would never play the song it had just promised to play next.
   const idKey = ids.join('|');
+  // The words open in place, unless the click asks for a new tab
+  const openPractice = (event, song) => {
+    if (wantsNewTab(event)) {
+      track('song.practice', 'new-tab');
+      return;
+    }
+    event.preventDefault();
+    onOpenPractice?.(song);
+  };
+
   const [currentId, setCurrentId] = useState(() => ids[0] || null);
   const [isShuffled, setIsShuffled] = useState(false);
   const [order, setOrder] = useState(() => ids);
@@ -227,8 +239,10 @@ export default function JukeboxView({
               </IconButton>
             </Tooltip>
             <Tooltip content="Open the words for this song">
-              <IconButton size="3" variant="soft" color="gray" onClick={() => onOpenPractice?.(current)} aria-label="Open the words">
-                <Glyph name="words" />
+              <IconButton size="3" variant="soft" color="gray" asChild>
+                <a href={practicePath?.(current)} onClick={(event) => openPractice(event, current)} aria-label="Open the words">
+                  <Glyph name="words" />
+                </a>
               </IconButton>
             </Tooltip>
           </Flex>
@@ -297,8 +311,10 @@ export default function JukeboxView({
         )}
 
         <Flex justify="center" mt="4">
-          <Button variant="soft" color="gray" onClick={() => onOpenPractice?.(current)}>
-            Practise “{current.title}” with the words
+          <Button variant="soft" color="gray" asChild>
+            <a href={practicePath?.(current)} onClick={(event) => openPractice(event, current)} style={{ textDecoration: 'none' }}>
+              Practise “{current.title}” with the words
+            </a>
           </Button>
         </Flex>
       </Box>
