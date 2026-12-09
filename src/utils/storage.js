@@ -1,5 +1,5 @@
 // Storage utility for managing texts and folders in Supabase
-import { supabase } from './supabase';
+import { db, pb, resolveTrackUrl, POCKETBASE_URL } from './db';
 
 // ---- Local cache helpers ----
 const CACHE_PREFIX = 'cache_';
@@ -80,7 +80,7 @@ export const getTags = async () => {
   const cached = getCache('tags');
   if (cached && !cached.isStale) return cached.data;
 
-  const { data, error } = await supabase
+  const { data, error } = await db
     .from('tags')
     .select('*')
     .order('name', { ascending: true });
@@ -108,7 +108,7 @@ export const createTag = async (name) => {
     created_at: Date.now()
   };
 
-  const { data, error } = await supabase
+  const { data, error } = await db
     .from('tags')
     .insert([newTag])
     .select()
@@ -124,7 +124,7 @@ export const createTag = async (name) => {
 };
 
 export const updateTag = async (id, name) => {
-  const { data, error } = await supabase
+  const { data, error } = await db
     .from('tags')
     .update({ name, updated_at: Date.now() })
     .eq('id', id)
@@ -142,8 +142,10 @@ export const updateTag = async (id, name) => {
 };
 
 export const deleteTag = async (id) => {
-  // text_tags rows cascade, so songs simply lose the tag
-  const { error } = await supabase.from('tags').delete().eq('id', id);
+  // Songs simply lose the tag: its links go with it
+  const { error: linkError } = await db.from('text_tags').delete().eq('tag_id', id);
+  if (linkError) console.error('Error clearing the tag from songs:', linkError);
+  const { error } = await db.from('tags').delete().eq('id', id);
 
   if (error) {
     console.error('Error deleting tag:', error);
@@ -156,7 +158,7 @@ export const deleteTag = async (id) => {
 
 /** Replace the whole tag set for one song */
 export const setTextTags = async (textId, tagIds) => {
-  const { error: deleteError } = await supabase
+  const { error: deleteError } = await db
     .from('text_tags')
     .delete()
     .eq('text_id', textId);
@@ -167,7 +169,7 @@ export const setTextTags = async (textId, tagIds) => {
   }
 
   if (tagIds.length > 0) {
-    const { error } = await supabase
+    const { error } = await db
       .from('text_tags')
       .insert(tagIds.map(tagId => ({ text_id: textId, tag_id: tagId })));
 
@@ -185,7 +187,7 @@ export const setTextTags = async (textId, tagIds) => {
 const getTagsByText = async () => {
   if (tagsTableMissing) return null;
 
-  const { data, error } = await supabase.from('text_tags').select('text_id, tag_id');
+  const { data, error } = await db.from('text_tags').select('text_id, tag_id');
   if (error) {
     if (isMissingTable(error)) tagsTableMissing = true;
     else console.error('Error fetching tag links:', error);
@@ -213,7 +215,7 @@ export const getFolders = async () => {
   const cached = getCache('folders');
   if (cached && !cached.isStale) return cached.data;
 
-  const { data, error } = await supabase
+  const { data, error } = await db
     .from('folders')
     .select('*')
     .order('created_at', { ascending: true });
@@ -231,6 +233,30 @@ export const getFolders = async () => {
 
 // ---- Text operations ----
 
+// A stored score's name reads as its file name, without the random tag the
+// server adds to keep names unique: "Blackberry_Blossom_x1y2z3w4v5.musicxml"
+// reads "Blackberry Blossom"
+const scoreName = (fileName) => fileName
+  .replace(/_[a-z0-9]{10}(\.[a-z]+)$/i, '$1')
+  .replace(/\.(musicxml|mxl|xml)$/i, '')
+  .replace(/[_]+/g, ' ')
+  .trim() || 'Score';
+
+/**
+ * Every score kept for a song: the MusicXML files uploaded to it, and the one
+ * score songs could hold before there could be several.
+ */
+const scoresOf = (text) => {
+  const scores = (Array.isArray(text.notation) ? text.notation : []).map(file => ({
+    id: file,
+    name: scoreName(file),
+    url: `${POCKETBASE_URL}/api/files/texts/${encodeURIComponent(text.id)}/${encodeURIComponent(file)}`,
+    file
+  }));
+  if (text.music_xml) scores.unshift({ id: 'inline', name: 'Score', xml: text.music_xml });
+  return scores;
+};
+
 const mapText = (text) => ({
   id: text.id,
   title: text.title,
@@ -240,7 +266,11 @@ const mapText = (text) => ({
   strummingPattern: text.strumming_pattern,
   imageData: text.image_data,
   musicXML: text.music_xml,
-  stems: text.stems,
+  scores: scoresOf(text),
+  // Tracks kept on the home server are stored by path; give the player a full address
+  stems: Array.isArray(text.stems)
+    ? text.stems.map(stem => (stem && typeof stem === 'object' ? { ...stem, src: resolveTrackUrl(stem.src) } : stem))
+    : text.stems,
   bookmarks: text.bookmarks,
   // Where the song has got to: 'new', 'learning' or 'learned'
   status: text.status || 'new',
@@ -259,7 +289,7 @@ export const getTexts = async () => {
   const cached = getCache(cacheKey);
   if (cached && !cached.isStale) return cached.data;
 
-  const { data, error } = await supabase
+  const { data, error } = await db
     .from('texts')
     .select('*')
     .order('created_at', { ascending: false });
@@ -288,7 +318,7 @@ export const getText = async (id, { refresh = false } = {}) => {
   const cached = getCache(cacheKey);
   if (!refresh && cached && !cached.isStale) return cached.data;
 
-  const { data, error } = await supabase
+  const { data, error } = await db
     .from('texts')
     .select('*')
     .eq('id', id)
@@ -334,7 +364,7 @@ export const createText = async ({
     updated_at: Date.now()
   };
 
-  const { data, error } = await supabase
+  const { data, error } = await db
     .from('texts')
     .insert([newText])
     .select()
@@ -383,7 +413,7 @@ export const updateText = async (id, updates) => {
   if (updates.status !== undefined) dbUpdates.status = updates.status;
   if (updates.scrollMap !== undefined) dbUpdates.scroll_map = updates.scrollMap;
 
-  const { data, error } = await supabase
+  const { data, error } = await db
     .from('texts')
     .update(dbUpdates)
     .eq('id', id)
@@ -402,7 +432,11 @@ export const updateText = async (id, updates) => {
 };
 
 export const deleteText = async (id) => {
-  const { error } = await supabase
+  // Its tag links go with it
+  const { error: linkError } = await db.from('text_tags').delete().eq('text_id', id);
+  if (linkError) console.error('Error clearing the song\'s tags:', linkError);
+
+  const { error } = await db
     .from('texts')
     .delete()
     .eq('id', id);
@@ -443,7 +477,7 @@ export const queueBackingTrack = async (textId, sourceUrl) => {
     updated_at: Date.now()
   };
 
-  const { data, error } = await supabase.from('jobs').insert([job]).select().single();
+  const { data, error } = await db.from('jobs').insert([job]).select().single();
 
   if (error) {
     console.error('Error queueing backing track:', error);
@@ -454,7 +488,7 @@ export const queueBackingTrack = async (textId, sourceUrl) => {
 
 /** The most recent job for a song, or null */
 export const getJobForText = async (textId) => {
-  const { data, error } = await supabase
+  const { data, error } = await db
     .from('jobs')
     .select('*')
     .eq('text_id', textId)
@@ -466,4 +500,26 @@ export const getJobForText = async (textId) => {
     return null;
   }
   return data.length ? mapJob(data[0]) : null;
+};
+
+// ---- Scores ----
+//
+// MusicXML notation for a song, kept as files on the song so it can have
+// several: the tune, a harmony, a break.
+
+/** Add a MusicXML (.xml, .musicxml or .mxl) file to a song */
+export const addScore = async (textId, file) => {
+  const record = await pb.collection('texts').update(textId, { 'notation+': file, updated_at: Date.now() });
+  invalidateCache(`text_${textId}`);
+  invalidateCache('texts_all');
+  return mapText(record);
+};
+
+/** Take a score off a song: an uploaded file, or the older single score */
+export const removeScore = async (textId, score) => {
+  const changes = score.file ? { 'notation-': [score.file] } : { music_xml: '' };
+  const record = await pb.collection('texts').update(textId, { ...changes, updated_at: Date.now() });
+  invalidateCache(`text_${textId}`);
+  invalidateCache('texts_all');
+  return mapText(record);
 };

@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { track } from '../utils/usage';
 import { Badge, Box, Button, Flex, IconButton, Progress, Slider, Text, TextField } from '@radix-ui/themes';
-import { supabase } from '../utils/supabase';
+import { db } from '../utils/db';
 import { getJobForText, queueBackingTrack, updateText } from '../utils/storage';
 import { getMinutesLeft, splitIntoStems } from '../utils/stemSplit';
 import { loadSettings, saveSettings } from '../utils/practiceSettings';
@@ -121,7 +121,7 @@ const StemPlayerWrapper = ({ stems = [], setStems, textId, youtubeUrl = '', onSt
                 const fileName = `${textId}/${Date.now()}-${sanitizedFileName}`;
                 console.log('[StemPlayerWrapper] Storage path:', fileName);
 
-                const { data, error } = await supabase.storage
+                const { data, error } = await db.storage
                     .from('stems')
                     .upload(fileName, file, {
                         cacheControl: '3600',
@@ -152,7 +152,7 @@ const StemPlayerWrapper = ({ stems = [], setStems, textId, youtubeUrl = '', onSt
                 console.log('[StemPlayerWrapper] Upload successful:', data);
 
                 // 2. Get public URL
-                const { data: { publicUrl } } = supabase.storage
+                const { data: { publicUrl } } = db.storage
                     .from('stems')
                     .getPublicUrl(fileName);
 
@@ -256,7 +256,7 @@ const StemPlayerWrapper = ({ stems = [], setStems, textId, youtubeUrl = '', onSt
                 // Delete files from storage
                 const pathsToDelete = stems.map(s => s.storagePath).filter(Boolean);
                 if (pathsToDelete.length > 0) {
-                    const { error } = await supabase.storage
+                    const { error } = await db.storage
                         .from('stems')
                         .remove(pathsToDelete);
 

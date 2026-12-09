@@ -2,7 +2,7 @@ import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react'
 import { OpenSheetMusicDisplay } from 'opensheetmusicdisplay';
 import AudioPlayer from 'osmd-audio-player';
 import { Flex, Button, IconButton, Slider as RadixSlider, Separator, Text, Tooltip } from '@radix-ui/themes';
-import { isMissingColumn, updateText } from '../utils/storage';
+import { addScore, isMissingColumn, removeScore, updateText } from '../utils/storage';
 import StemPlayerWrapper from './StemPlayerWrapper';
 import SongPlayer from './SongPlayer';
 import { loadBookmarks, saveBookmarks, sortBookmarks } from '../utils/bookmarks';
@@ -107,7 +107,13 @@ export default function TextMemorisationApp({ initialText = '', textData, onExit
   const [metronomeBPM, setMetronomeBPM] = useState(() => numberOr(saved.metronomeBPM, 120, { min: 30, max: 300 }));
   const [metronomeMeter, setMetronomeMeter] = useState(() => numberOr(saved.metronomeMeter, 4, { min: 1, max: 12 }));
   const [currentTab, setCurrentTab] = useState('text'); // 'text' or 'music'
-  const [musicXMLFile, setMusicXMLFile] = useState(textData?.musicXML || '');
+  // The song's MusicXML scores, and the one on show in the Music tab
+  const [scores, setScores] = useState(() => textData?.scores || []);
+  const [activeScoreId, setActiveScoreId] = useState(null);
+  const [isSavingScore, setIsSavingScore] = useState(false);
+  useEffect(() => { setScores(textData?.scores || []); }, [textData]);
+  const activeScore = scores.find(score => score.id === activeScoreId) || scores[0] || null;
+  const activeScoreKey = activeScore ? `${activeScore.id}:${activeScore.url || activeScore.xml?.length}` : '';
   const [isPlayingMusic, setIsPlayingMusic] = useState(false);
   const scrollContainerRef = useRef(null);
   const lastJumpRef = useRef(0);
@@ -877,7 +883,7 @@ export default function TextMemorisationApp({ initialText = '', textData, onExit
 
   // Initialize OpenSheetMusicDisplay when music XML is loaded
   useEffect(() => {
-    if (currentTab !== 'music' || !musicXMLFile || !osmdContainerRef.current) {
+    if (currentTab !== 'music' || !activeScore || !osmdContainerRef.current) {
       return;
     }
 
@@ -911,10 +917,15 @@ export default function TextMemorisationApp({ initialText = '', textData, onExit
         // Fix for "toLowerCase" error:
         // Create a Blob from the string and load it as a URL.
         // This forces OSMD to treat it as a file download, which is its most robust path.
-        const blob = new Blob([musicXMLFile], { type: 'application/xml' });
-        objectUrl = URL.createObjectURL(blob);
-
-        await osmd.load(objectUrl);
+        // A stored file loads from its address (OSMD unpacks .mxl itself);
+        // the older inline score goes through a Blob, OSMD's most robust path
+        if (activeScore.url) {
+          await osmd.load(activeScore.url);
+        } else {
+          const blob = new Blob([activeScore.xml], { type: 'application/xml' });
+          objectUrl = URL.createObjectURL(blob);
+          await osmd.load(objectUrl);
+        }
         await osmd.render();
 
         // Create and configure audio player
@@ -955,38 +966,50 @@ export default function TextMemorisationApp({ initialText = '', textData, onExit
       }
       osmdInstanceRef.current = null;
     };
-  }, [currentTab, musicXMLFile]);
+    // activeScoreKey stands for activeScore, which is a new object every render
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentTab, activeScoreKey]);
 
-  // Handle MusicXML file upload
-  const handleMusicXMLUpload = (event) => {
-    const file = event.target.files[0];
-    if (file) {
-      const reader = new FileReader();
-      reader.onload = async (e) => {
-        const xmlContent = e.target.result;
-        setMusicXMLFile(xmlContent);
-        if (textData?.id) {
-          await updateText(textData.id, { musicXML: xmlContent });
-        }
-      };
-      reader.readAsText(file);
-    }
-    // Reset the input so the same file can be selected again
+  // Add MusicXML scores to the song: .xml, .musicxml or compressed .mxl
+  const handleMusicXMLUpload = async (event) => {
+    const files = Array.from(event.target.files || []);
+    // Reset the input so the same file can be chosen again
     event.target.value = '';
+    if (!files.length || !textData?.id) return;
+
+    setIsSavingScore(true);
+    try {
+      let song = null;
+      for (const file of files) song = await addScore(textData.id, file);
+      setScores(song.scores);
+      setActiveScoreId(song.scores[song.scores.length - 1]?.id || null);
+      track('music.score', 'add');
+      onTextDataUpdate?.();
+    } catch (error) {
+      console.error('Could not save the score:', error);
+      alert(`Could not save the score: ${error?.response?.message || error.message}`);
+    } finally {
+      setIsSavingScore(false);
+    }
   };
 
-  // Handle removing MusicXML file
+  // Take the score on show off the song
   const handleRemoveMusicXML = async () => {
-    if (confirm('Remove the music notation file?')) {
-      setMusicXMLFile('');
-      if (textData?.id) {
-        await updateText(textData.id, { musicXML: '' });
-      }
-      // Stop playback if active
-      if (audioPlayerRef.current) {
-        audioPlayerRef.current.stop();
-        setIsPlayingMusic(false);
-      }
+    if (!activeScore || !textData?.id) return;
+    if (!confirm(`Remove the score "${activeScore.name}"?`)) return;
+    if (audioPlayerRef.current) {
+      audioPlayerRef.current.stop();
+      setIsPlayingMusic(false);
+    }
+    try {
+      const song = await removeScore(textData.id, activeScore);
+      setScores(song.scores);
+      setActiveScoreId(null);
+      track('music.score', 'remove');
+      onTextDataUpdate?.();
+    } catch (error) {
+      console.error('Could not remove the score:', error);
+      alert('Could not remove the score.');
     }
   };
 
@@ -1512,7 +1535,7 @@ export default function TextMemorisationApp({ initialText = '', textData, onExit
 
                 {/* Tab switcher. On a phone it only earns its width once the
                     song actually has sheet music to switch to. */}
-                <Flex gap="1" shrink="0" className={musicXMLFile ? undefined : 'header-tabs-optional'}>
+                <Flex gap="1" shrink="0" className={scores.length ? undefined : 'header-tabs-optional'}>
                   <Button
                     variant={currentTab === 'text' ? 'solid' : 'soft'}
                     color="gray"
@@ -2015,7 +2038,7 @@ export default function TextMemorisationApp({ initialText = '', textData, onExit
                     }}>
                       <div className={`max-w-7xl mx-auto transition-colors ${isDarkMode ? 'text-white' : 'text-black'}`}>
                         {/* Simple Playback Controls - at the top below nav */}
-                        {musicXMLFile && (
+                        {activeScore && (
                           <div className={`border-b px-4 py-3 flex items-center gap-3 transition-colors ${isDarkMode ? 'border-gray-700 bg-gray-800' : 'border-gray-200 bg-white'
                             }`}>
                             <button
@@ -2045,11 +2068,12 @@ export default function TextMemorisationApp({ initialText = '', textData, onExit
                                 }`}>
                                 <input
                                   type="file"
-                                  accept=".xml,.musicxml"
+                                  accept=".xml,.musicxml,.mxl"
+                                  multiple
                                   onChange={handleMusicXMLUpload}
                                   className="hidden"
                                 />
-                                Replace File
+                                {isSavingScore ? 'Saving…' : 'Add score'}
                               </label>
                               <button
                                 onClick={handleRemoveMusicXML}
@@ -2091,8 +2115,25 @@ export default function TextMemorisationApp({ initialText = '', textData, onExit
                             </div>
                           )}
 
+                          {/* The song's scores, when there is more than one to choose from */}
+                          {scores.length > 1 && (
+                            <Flex gap="2" wrap="wrap" mb="4">
+                              {scores.map(score => (
+                                <Button
+                                  key={score.id}
+                                  size="2"
+                                  variant={score.id === activeScore?.id ? 'solid' : 'soft'}
+                                  color="gray"
+                                  onClick={() => { setActiveScoreId(score.id); track('music.score', 'switch'); }}
+                                >
+                                  {score.name}
+                                </Button>
+                              ))}
+                            </Flex>
+                          )}
+
                           {/* XML Upload Section */}
-                          {!musicXMLFile && (
+                          {!activeScore && (
                             <div className={`border-2 border-dashed rounded-xl p-12 text-center transition-colors ${isDarkMode ? 'border-gray-600 bg-gray-800' : 'border-gray-300 bg-gray-50'
                               }`}>
                               <div className="mb-4">
@@ -2101,10 +2142,10 @@ export default function TextMemorisationApp({ initialText = '', textData, onExit
                                 </svg>
                               </div>
                               <h3 className={`text-lg font-medium mb-2 transition-colors ${isDarkMode ? 'text-white' : 'text-black'
-                                }`}>Upload MusicXML File</h3>
+                                }`}>Add notation</h3>
                               <p className={`text-sm mb-4 transition-colors ${isDarkMode ? 'text-gray-400' : 'text-gray-600'
                                 }`}>
-                                Upload a MusicXML (.xml or .musicxml) file to display sheet music notation
+                                Upload MusicXML files (.xml, .musicxml or .mxl) to show the notation here and print it on the song's card
                               </p>
                               <label className={`inline-block px-4 py-2 border cursor-pointer transition-colors ${isDarkMode
                                 ? 'border-gray-600 text-gray-200 hover:border-gray-500 hover:bg-gray-700'
@@ -2112,17 +2153,18 @@ export default function TextMemorisationApp({ initialText = '', textData, onExit
                                 }`}>
                                 <input
                                   type="file"
-                                  accept=".xml,.musicxml"
+                                  accept=".xml,.musicxml,.mxl"
+                                  multiple
                                   onChange={handleMusicXMLUpload}
                                   className="hidden"
                                 />
-                                Choose File
+                                {isSavingScore ? 'Saving…' : 'Choose files'}
                               </label>
                             </div>
                           )}
 
                           {/* Sheet Music Display */}
-                          {musicXMLFile && (
+                          {activeScore && (
                             <div
                               ref={osmdContainerRef}
                               className={`border rounded-xl p-4 transition-colors ${isDarkMode ? 'border-gray-700 bg-white' : 'border-gray-300 bg-white'

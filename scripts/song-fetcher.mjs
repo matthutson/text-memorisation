@@ -10,31 +10,37 @@
 // StemDeck takes the YouTube URL itself, downloads it, and separates it with
 // Demucs on this machine. Asking it for the vocals alone also gets us its
 // "original" complement track, which is every other stem summed: the backing.
-// Those two are copied into Supabase storage and attached to the song, which
-// is the same pair the app used to get back from LALAL.AI.
+// Those two are copied to the song database on the home server (PocketBase)
+// and attached to the song, the same pair the app used to get from LALAL.AI.
 //
 //   StemDeck must be running:  cd ~/Developer/stemdeck && ./run.sh start
 //   npm run fetch-songs            keep watching for new jobs
 //   npm run fetch-songs -- --once  take one job and stop
 //
-import { createClient } from '@supabase/supabase-js';
+import { db, signIn, POCKETBASE_URL } from '../src/utils/db.js';
 
-const SUPABASE_URL = process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL;
-const SUPABASE_KEY = process.env.VITE_SUPABASE_ANON_KEY || process.env.SUPABASE_ANON_KEY;
+const PB_USERNAME = process.env.PB_USERNAME;
+const PB_PASSWORD = process.env.PB_PASSWORD;
 const STEMDECK_URL = (process.env.STEMDECK_URL || 'http://127.0.0.1:8000').replace(/\/$/, '');
 const POLL_SECONDS = Number(process.env.POLL_SECONDS || 20);
 // StemDeck keeps every job in its own library. Deleting ours once the stems are
-// safely in Supabase keeps the disk in check, but it is destructive and off by
+// safely in the song database keeps the disk in check, but it is destructive and off by
 // default: set STEMDECK_CLEANUP=1 to turn it on.
 const CLEANUP = process.env.STEMDECK_CLEANUP === '1';
 const runOnce = process.argv.includes('--once');
 
-if (!SUPABASE_URL || !SUPABASE_KEY) {
-  console.error('Set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY (a .env file in the repo works).');
+if (!PB_USERNAME || !PB_PASSWORD) {
+  console.error('Set PB_USERNAME and PB_PASSWORD, the app\'s sign-in (a .env file in the repo works).');
   process.exit(1);
 }
 
-const supabase = createClient(SUPABASE_URL, SUPABASE_KEY);
+try {
+  await signIn(PB_USERNAME, PB_PASSWORD);
+} catch (error) {
+  console.error(`Could not sign in to the song database at ${POCKETBASE_URL}: ${error.message}`);
+  process.exit(1);
+}
+
 const wait = (ms) => new Promise(resolve => setTimeout(resolve, ms));
 const safeName = (name) => name.replace(/[[\]]/g, '_').replace(/[^a-zA-Z0-9._-]/g, '_');
 
@@ -54,11 +60,11 @@ const stemdeck = async (path, options = {}) => {
 
 const setStage = async (job, stage) => {
   process.stdout.write(`  ${stage}\n`);
-  await supabase.from('jobs').update({ stage, updated_at: Date.now() }).eq('id', job.id);
+  await db.from('jobs').update({ stage, updated_at: Date.now() }).eq('id', job.id);
 };
 
 const finish = async (job, status, message = '') => {
-  await supabase.from('jobs')
+  await db.from('jobs')
     .update({ status, message, stage: status === 'done' ? 'Finished' : 'Stopped', updated_at: Date.now() })
     .eq('id', job.id);
 };
@@ -97,18 +103,18 @@ const separate = async (job) => {
   }
 };
 
-/** Copy one StemDeck stem into Supabase storage and describe it for the song. */
+/** Copy one StemDeck stem into the song database and describe it for the song. */
 const saveStem = async (job, state, name, label, color) => {
   const audio = Buffer.from(await (await stemdeck(`/api/jobs/${state.stemdeckId}/stems/${name}.mp3`)).arrayBuffer());
   const title = state.title || 'Backing track';
   const path = `${job.text_id}/${Date.now()}-${safeName(`${title}-${label.toLowerCase()}.mp3`)}`;
 
-  const { error } = await supabase.storage
+  const { error } = await db.storage
     .from('stems')
-    .upload(path, audio, { contentType: 'audio/mpeg', upsert: true });
+    .upload(path, new File([audio], path.split('/').pop(), { type: 'audio/mpeg' }));
   if (error) throw new Error(`Upload failed: ${error.message}`);
 
-  const { data: { publicUrl } } = supabase.storage.from('stems').getPublicUrl(path);
+  const { data: { publicUrl } } = db.storage.from('stems').getPublicUrl(path);
   return { label: `${title} — ${label}`, src: publicUrl, volume: 1, muted: false, color, storagePath: path };
 };
 
@@ -127,9 +133,9 @@ const processJob = async (job) => {
     ];
 
     // Keep any tracks the song already had
-    const { data: song } = await supabase.from('texts').select('stems').eq('id', job.text_id).single();
+    const { data: song } = await db.from('texts').select('stems').eq('id', job.text_id).single();
     const existing = Array.isArray(song?.stems) ? song.stems : [];
-    const { error: saveError } = await supabase
+    const { error: saveError } = await db
       .from('texts')
       .update({ stems: [...existing, ...stems], updated_at: Date.now() })
       .eq('id', job.text_id);
@@ -148,7 +154,7 @@ const processJob = async (job) => {
 };
 
 const claimNextJob = async () => {
-  const { data, error } = await supabase
+  const { data, error } = await db
     .from('jobs')
     .select('*')
     .eq('status', 'queued')
@@ -156,17 +162,13 @@ const claimNextJob = async () => {
     .limit(1);
 
   if (error) {
-    if (/does not exist|schema cache/i.test(error.message || '')) {
-      console.error('No jobs table yet. Run the backing track jobs section of supabase-schema.sql.');
-      process.exit(1);
-    }
     console.error('Could not read jobs:', error.message);
     return null;
   }
   if (!data.length) return null;
 
   const job = data[0];
-  const { data: claimed } = await supabase
+  const { data: claimed } = await db
     .from('jobs')
     .update({ status: 'running', stage: 'Starting', updated_at: Date.now() })
     .eq('id', job.id)

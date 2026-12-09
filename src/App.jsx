@@ -2,7 +2,9 @@ import React, { useState, useEffect } from 'react';
 import { Theme } from '@radix-ui/themes';
 import HomePage from './components/HomePage';
 import TextMemorisationApp from './components/TextMemorisationApp';
+import SignIn from './components/SignIn';
 import { getText, getCachedTags } from './utils/storage';
+import { isSignedIn, onAuthChange } from './utils/db';
 
 class ErrorBoundary extends React.Component {
   constructor(props) {
@@ -53,6 +55,9 @@ const parseRoute = (pathname) => {
 };
 
 function App() {
+  const [signedIn, setSignedIn] = useState(isSignedIn);
+  useEffect(() => onAuthChange(setSignedIn), []);
+
   const [route, setRoute] = useState(() => parseRoute(window.location.pathname));
   const [currentText, setCurrentText] = useState(null);
   const [notFoundSongId, setNotFoundSongId] = useState(null);
@@ -83,6 +88,7 @@ function App() {
 
   // Resolve the song for /song/<id> routes (deep links, refresh, back/forward)
   useEffect(() => {
+    if (!signedIn) return;
     if (route.view !== 'practice') return;
     if (currentText?.id === route.songId) return;
 
@@ -99,7 +105,7 @@ function App() {
     return () => {
       cancelled = true;
     };
-  }, [route, currentText]);
+  }, [route, currentText, signedIn]);
 
   // Keep the tab title in sync with the current view
   useEffect(() => {
@@ -166,6 +172,14 @@ function App() {
       }
     }
   };
+
+  if (!signedIn) {
+    return (
+      <Theme appearance={isDarkMode ? 'dark' : 'light'} accentColor="blue" radius="medium" scaling="100%">
+        <SignIn onSignedIn={() => setSignedIn(isSignedIn())} />
+      </Theme>
+    );
+  }
 
   const isPractice = route.view === 'practice';
   const practiceReady = isPractice && currentText?.id === route.songId;

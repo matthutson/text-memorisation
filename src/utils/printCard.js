@@ -11,6 +11,7 @@
 // page serves for printing on card and for saving a PDF.
 
 import { isChord, prefersFlats, transposeChordText, formatSteps } from './chords';
+import { scoresToSvg } from './scoreSvg';
 
 const SECTION = /^\s*\[(.+)\]\s*$/;
 
@@ -301,6 +302,11 @@ const STYLES = `
   .ln.words { font-weight: 450; }
   .facts dd.hiding { font-family: var(--sans); }
   .no-chords .ln.chords { display: none; }
+
+  /* Notation: the score's systems, as wide as the column */
+  .score .system { display: block; width: 100%; height: auto; }
+  .drawings { position: absolute; width: 0; height: 0; overflow: hidden; }
+  .no-notation .score { display: none; }
   .no-chords .facts .chordline { display: none; }
   .all-shown .facts .hidingline { display: none; }
 
@@ -504,6 +510,11 @@ const FIT_SCRIPT = `
     document.body.setAttribute('data-columns', event.target.value);
     fit();
   });
+  var notationToggle = document.getElementById('notation-toggle');
+  if (notationToggle) notationToggle.addEventListener('change', function (event) {
+    document.body.classList.toggle('no-notation', !event.target.checked);
+    fit();
+  });
   var hiding = document.getElementById('hiding-toggle');
   if (hiding) hiding.addEventListener('change', function (event) {
     var hide = event.target.checked;
@@ -524,7 +535,7 @@ const FIT_SCRIPT = `
 `;
 
 /** The whole card as a standalone HTML page */
-export function cardHtml(song, { transpose = 0, visibility = 100, anchorWords = 0 } = {}) {
+export function cardHtml(song, { transpose = 0, visibility = 100, anchorWords = 0, scores = [] } = {}) {
   const shown = Math.max(0, Math.min(100, Math.round(Number(visibility) || 0)));
   const keep = Math.max(0, Math.round(Number(anchorWords) || 0));
   const stanzas = songToStanzas(song?.content, transpose, { visibility: shown, anchorWords: keep });
@@ -545,9 +556,21 @@ export function cardHtml(song, { transpose = 0, visibility = 100, anchorWords = 
     ? `<div class="key" title="Shifted from the written key">${escape(formatSteps(transpose))} semitone${Math.abs(transpose) === 1 ? '' : 's'}</div>`
     : '';
 
-  const body = stanzas.length
+  // Each score sits at the head of the card, before the words, labelled when
+  // there is more than one or the song has words to tell it from
+  const labelScores = scores.length > 1 || stanzas.length > 0;
+  // Each system is a window onto the score's one drawing, so the card can
+  // break a long score between systems as it breaks words between lines
+  const notation = scores.map(score => `<section class="stanza score">${labelScores ? `<h2>${escape(score.name)}</h2>` : ''}${
+    score.bands.map(band => `<div class="unit"><svg class="system" viewBox="0 ${band.top.toFixed(1)} ${score.width.toFixed(1)} ${band.height.toFixed(1)}" preserveAspectRatio="xMidYMin meet"><use href="#${score.id}"/></svg></div>`).join('')
+  }</section>`).join('');
+  const drawings = scores.length
+    ? `<svg class="drawings" aria-hidden="true"><defs>${scores.map(score => score.defs).join('')}</defs></svg>`
+    : '';
+
+  const body = notation + (stanzas.length
     ? stanzas.map(renderStanza).join('')
-    : '<p class="empty">This song has no words yet.</p>';
+    : (scores.length ? '' : '<p class="empty">This song has no words yet.</p>'));
 
   const printed = new Date().toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
 
@@ -560,10 +583,12 @@ export function cardHtml(song, { transpose = 0, visibility = 100, anchorWords = 
 <style>${STYLES}</style>
 </head>
 <body data-columns="auto">
+  ${drawings}
   <div class="bar">
     <div class="what"><b>${escape(title)}</b> · A5 card · <span id="fit-note"></span></div>
     ${hasChords ? '<label><input type="checkbox" id="chords-toggle" checked> Chords</label>' : '<input type="checkbox" id="chords-toggle" checked hidden>'}
     ${isHiding ? `<label><input type="checkbox" id="hiding-toggle" checked> Hide text (${shown}%)</label>` : ''}
+    ${scores.length ? '<label><input type="checkbox" id="notation-toggle" checked> Notation</label>' : ''}
     <label>Layout
       <select id="columns">
         <option value="auto">Best fit</option>
@@ -597,18 +622,30 @@ export function cardHtml(song, { transpose = 0, visibility = 100, anchorWords = 
 
 const fileSafe = (value) => String(value || 'song').replace(/[\\/:*?"<>|]+/g, '').trim() || 'song';
 
+const WAITING = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Preparing the card…</title></head>
+<body style="font:15px -apple-system,BlinkMacSystemFont,sans-serif;color:#52525b;display:grid;place-items:center;height:90vh;margin:0;background:#e7e5e0">
+Preparing the card…</body></html>`;
+
 /**
  * Open the song's A5 card in a new tab, ready to print or save as a PDF.
- * Must be called from a click, or the browser may block the new tab; if it
- * does, the card is downloaded as an HTML file instead.
+ * Must be called from a click, or the browser may block the new tab, so the
+ * tab opens at once and the card follows once its notation is drawn. If the
+ * tab is blocked the card is downloaded as an HTML file instead.
  */
-export function exportCard(song, options = {}) {
-  const html = cardHtml(song, options);
-  const blob = new Blob([html], { type: 'text/html' });
-  const url = URL.createObjectURL(blob);
+export async function exportCard(song, options = {}) {
+  const tab = window.open('', '_blank');
+  if (tab) {
+    tab.document.write(WAITING);
+    tab.document.close();
+  }
 
-  const opened = window.open(url, '_blank');
-  if (!opened) {
+  const scores = song?.scores?.length ? await scoresToSvg(song.scores) : [];
+  const html = cardHtml(song, { ...options, scores });
+  const url = URL.createObjectURL(new Blob([html], { type: 'text/html' }));
+
+  if (tab && !tab.closed) {
+    tab.location.replace(url);
+  } else {
     const link = document.createElement('a');
     link.href = url;
     link.download = `${fileSafe(song?.title)} (A5 card).html`;

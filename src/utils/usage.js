@@ -11,7 +11,7 @@
 // Nothing here is allowed to break a click. Every path swallows its errors:
 // a tally is not worth a broken button.
 //
-import { supabase } from './supabase';
+import { db } from './db';
 
 const KEY = 'repetoire.usage.v1';
 const FLUSH_AFTER = 10000; // ms of quiet before a batch is sent
@@ -55,7 +55,7 @@ async function flush() {
   const batch = pending;
   pending = [];
   try {
-    const { error } = await supabase.from('usage_events').insert(batch);
+    const { error } = await db.from('usage_events').insert(batch);
     if (error) {
       if (isMissingTable(error)) {
         // The table has not been made yet. The local tally still works, so

@@ -4,7 +4,7 @@
 // here ever sees it. The song is uploaded to storage first, because Vercel
 // caps request bodies at 4.5MB and songs are usually bigger than that.
 
-import { supabase } from './supabase';
+import { db } from './db';
 
 const POLL_INTERVAL = 3000;
 const POLL_TIMEOUT = 15 * 60 * 1000;
@@ -62,12 +62,12 @@ export const splitIntoStems = async (file, { textId, onProgress = () => {} } = {
   // 1. Park the source file in storage so the API function can stream it
   onProgress({ stage: 'uploading', percent: 5, message: 'Uploading the song…' });
   const sourcePath = `${textId}/source-${Date.now()}-${safeName(file.name)}`;
-  const { error: uploadError } = await supabase.storage
+  const { error: uploadError } = await db.storage
     .from('stems')
     .upload(sourcePath, file, { cacheControl: '3600', upsert: false });
   if (uploadError) throw new Error(`Could not upload the song: ${uploadError.message}`);
 
-  const { data: { publicUrl: sourceUrl } } = supabase.storage
+  const { data: { publicUrl: sourceUrl } } = db.storage
     .from('stems')
     .getPublicUrl(sourcePath);
 
@@ -140,6 +140,6 @@ export const splitIntoStems = async (file, { textId, onProgress = () => {} } = {
     return stems;
   } finally {
     // The source copy has served its purpose either way
-    await supabase.storage.from('stems').remove([sourcePath]).catch(() => {});
+    await db.storage.from('stems').remove([sourcePath]).catch(() => {});
   }
 };
