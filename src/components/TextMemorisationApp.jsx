@@ -1592,7 +1592,7 @@ export default function TextMemorisationApp({ initialText = '', textData, onExit
                 {textData && (
                   <Tooltip content="Print as an A5 card">
                     <button
-                      onClick={() => { exportCard({ ...textData, content: text }, { transpose }); track('song.print', 'practice'); }}
+                      onClick={() => { exportCard({ ...textData, content: text }, { transpose, visibility, anchorWords }); track('song.print', 'practice'); }}
                       aria-label="Print as an A5 card"
                       className={`flex items-center justify-center px-2 -my-2 transition-colors ${isDarkMode ? 'text-gray-300 hover:bg-gray-700' : 'text-gray-700 hover:bg-gray-100'}`}
                     >

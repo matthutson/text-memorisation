@@ -14,6 +14,68 @@ import { isChord, prefersFlats, transposeChordText, formatSteps } from './chords
 
 const SECTION = /^\s*\[(.+)\]\s*$/;
 
+// The practice view's own test for a chord line. Hiding follows it, so the
+// card hides exactly the letters the screen hides.
+const SCREEN_CHORD = /^[A-G](#|b)?(m|maj|min|dim|aug|sus|add)?\d*(\/[A-G](#|b)?)?$/;
+const screenCountsAsChords = (line) => {
+  const tokens = line.trim().split(/\s+/);
+  return tokens.filter(token => SCREEN_CHORD.test(token)).length / tokens.length > 0.6;
+};
+
+// Which of `total` letters stay visible: `percentage` of them, evenly spread
+const visibleSet = (total, percentage) => {
+  const visible = new Set();
+  const count = Math.ceil(total * (percentage / 100));
+  if (total <= 0 || count <= 0) return visible;
+  const step = total / count;
+  for (let i = 0; i < count; i++) visible.add(Math.floor(i * step));
+  return visible;
+};
+
+// Reports whether a letter falls in the first `wordCount` words of its line
+const anchorTracker = (wordCount) => {
+  let wordsSeen = 0;
+  let inWord = false;
+  return (char) => {
+    if (/\s/.test(char)) {
+      inWord = false;
+      return wordsSeen < wordCount;
+    }
+    if (!inWord) {
+      inWord = true;
+      wordsSeen += 1;
+    }
+    return wordsSeen <= wordCount;
+  };
+};
+
+/**
+ * Hide letters the way the practice view does: `visibility` percent of the
+ * hideable letters stay, spread evenly through the song, the rest become "·".
+ * The first `anchorWords` words of every line, and all spacing, always stay.
+ */
+const hideWords = (stanzas, visibility, anchorWords) => {
+  const lines = stanzas.flatMap(stanza => stanza.lines).filter(line => line.hideable);
+  const marks = lines.map(line => {
+    const isAnchor = anchorTracker(anchorWords);
+    return Array.from(line.text, char => {
+      const anchored = isAnchor(char);
+      return !/\s/.test(char) && !anchored;
+    });
+  });
+  const total = marks.reduce((sum, list) => sum + list.filter(Boolean).length, 0);
+  const visible = visibleSet(total, visibility);
+
+  let index = 0;
+  lines.forEach((line, at) => {
+    line.full = line.text;
+    line.text = Array.from(line.text, (char, i) => {
+      if (!marks[at][i]) return char;
+      return visible.has(index++) ? char : '·';
+    }).join('');
+  });
+};
+
 // A line is chords when most of what is on it reads as chords
 const isChordLine = (line) => {
   const tokens = line.trim().split(/\s+/).filter(Boolean);
@@ -46,7 +108,7 @@ const linesOf = (content) => {
  * The song as stanzas: runs of lines between blank lines and section labels.
  * Each line is { kind: 'chords' | 'words', text }.
  */
-export function songToStanzas(content, transpose = 0) {
+export function songToStanzas(content, transpose = 0, { visibility = 100, anchorWords = 0 } = {}) {
   const useFlats = prefersFlats(content);
   const stanzas = [];
   let current = null;
@@ -72,13 +134,15 @@ export function songToStanzas(content, transpose = 0) {
     }
 
     if (!current) current = { label: null, lines: [] };
+    const hideable = !screenCountsAsChords(line);
     if (isChordLine(line)) {
-      current.lines.push({ kind: 'chords', text: transposeChordText(line, transpose, useFlats) });
+      current.lines.push({ kind: 'chords', text: transposeChordText(line, transpose, useFlats), hideable: false });
     } else {
-      current.lines.push({ kind: 'words', text: line });
+      current.lines.push({ kind: 'words', text: line, hideable });
     }
   }
   close();
+  if (visibility < 100) hideWords(stanzas, visibility, anchorWords);
   return stanzas;
 }
 
@@ -118,7 +182,7 @@ const renderStanza = ({ label, lines }) => {
   }
 
   const body = units.map(unit => `<div class="unit">${unit
-    .map(line => `<div class="ln ${line.kind}"><span>${escape(line.text)}</span></div>`)
+    .map(line => `<div class="ln ${line.kind}"><span${line.full != null ? ` data-full="${escape(line.full)}" data-hidden="${escape(line.text)}"` : ''}>${escape(line.text)}</span></div>`)
     .join('')}</div>`).join('');
 
   return `<section class="stanza">${label ? `<h2>${escape(label)}</h2>` : ''}${body}</section>`;
@@ -238,8 +302,10 @@ const STYLES = `
   .ln span { display: inline-block; }
   .ln.chords { color: var(--accent); font-weight: 700; line-height: 1.05; padding-top: 0.15em; }
   .ln.words { font-weight: 450; }
+  .facts dd.hiding { font-family: var(--sans); }
   .no-chords .ln.chords { display: none; }
   .no-chords .facts .chordline { display: none; }
+  .all-shown .facts .hidingline { display: none; }
 
   footer {
     flex: none;
@@ -330,6 +396,16 @@ const FIT_SCRIPT = `
     document.body.setAttribute('data-columns', event.target.value);
     fit();
   });
+  var hiding = document.getElementById('hiding-toggle');
+  if (hiding) hiding.addEventListener('change', function (event) {
+    var hide = event.target.checked;
+    var spans = document.querySelectorAll('[data-full]');
+    for (var i = 0; i < spans.length; i++) {
+      spans[i].textContent = spans[i].getAttribute(hide ? 'data-hidden' : 'data-full');
+    }
+    document.body.classList.toggle('all-shown', !hide);
+    fit();
+  });
   document.getElementById('print').addEventListener('click', function () { window.print(); });
 
   var start = function () { fit(); if (location.hash === '#print') setTimeout(function () { window.print(); }, 150); };
@@ -338,14 +414,21 @@ const FIT_SCRIPT = `
 `;
 
 /** The whole card as a standalone HTML page */
-export function cardHtml(song, { transpose = 0 } = {}) {
-  const stanzas = songToStanzas(song?.content, transpose);
+export function cardHtml(song, { transpose = 0, visibility = 100, anchorWords = 0 } = {}) {
+  const shown = Math.max(0, Math.min(100, Math.round(Number(visibility) || 0)));
+  const keep = Math.max(0, Math.round(Number(anchorWords) || 0));
+  const stanzas = songToStanzas(song?.content, transpose, { visibility: shown, anchorWords: keep });
+  const isHiding = shown < 100 && stanzas.some(stanza => stanza.lines.some(line => line.full != null && line.full !== line.text));
   const chords = chordsUsed(stanzas);
   const title = song?.title || 'Untitled';
   const hasChords = chords.length > 0;
 
   const facts = [];
   if (hasChords) facts.push(`<div class="chordline"><dt>Chords</dt><dd class="chordset">${chords.map(escape).join('  ')}</dd></div>`);
+  if (isHiding) {
+    const kept = keep ? ` · first ${keep} word${keep === 1 ? '' : 's'} kept` : '';
+    facts.push(`<div class="hidingline"><dt>Shown</dt><dd class="hiding">${shown}% of letters${kept}</dd></div>`);
+  }
   if (song?.strummingPattern) facts.push(`<div><dt>Strum</dt><dd>${escape(song.strummingPattern)}</dd></div>`);
 
   const keyBadge = transpose
@@ -371,6 +454,7 @@ export function cardHtml(song, { transpose = 0 } = {}) {
   <div class="bar">
     <div class="what"><b>${escape(title)}</b> · A5 card · <span id="fit-note"></span></div>
     ${hasChords ? '<label><input type="checkbox" id="chords-toggle" checked> Chords</label>' : '<input type="checkbox" id="chords-toggle" checked hidden>'}
+    ${isHiding ? `<label><input type="checkbox" id="hiding-toggle" checked> Hide text (${shown}%)</label>` : ''}
     <label>Layout
       <select id="columns">
         <option value="auto">Best fit</option>

@@ -368,10 +368,18 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
     await withTagErrors(() => setTextTags(song.id, next));
   };
 
-  // The card is printed in the key the song was last practised in
+  // The card is printed as the song was last practised: its key, and how much
+  // of the words were hidden
   const printSong = (song) => {
-    const transpose = Number(loadSettings(song.id).transpose) || 0;
-    exportCard(song, { transpose: Math.max(-11, Math.min(11, Math.round(transpose))) });
+    const settings = loadSettings(song.id);
+    const transpose = Number(settings.transpose) || 0;
+    const visibility = Number.isFinite(Number(settings.visibility)) ? Number(settings.visibility) : 100;
+    const anchorWords = Number.isFinite(Number(settings.anchorWords)) ? Number(settings.anchorWords) : 2;
+    exportCard(song, {
+      transpose: Math.max(-11, Math.min(11, Math.round(transpose))),
+      visibility,
+      anchorWords
+    });
     track('song.print', 'list');
   };
 
