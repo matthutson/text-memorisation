@@ -194,7 +194,6 @@ const STYLES = `
     --ink: #17171a;
     --soft: #6b6b73;
     --rule: #d4d4d8;
-    --accent: #1d4ed8;
     --paper: #fffdf8;
     --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, "Liberation Mono", monospace;
     --serif: "Iowan Old Style", "Palatino Linotype", Palatino, Charter, Georgia, serif;
@@ -261,8 +260,8 @@ const STYLES = `
     flex: none;
     margin-top: 1mm;
     padding: 1.2mm 2.4mm;
-    border: 0.6pt solid var(--accent); border-radius: 1.6mm;
-    color: var(--accent);
+    border: 0.6pt solid var(--ink); border-radius: 1.6mm;
+    color: var(--ink);
     font-size: 7.5pt; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase;
     white-space: nowrap;
   }
