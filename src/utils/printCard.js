@@ -162,6 +162,61 @@ const chordsUsed = (stanzas) => {
   return [...seen];
 };
 
+// The chords on one chord line, stripped of brackets and bar marks
+const chordsOnLine = (text) => text.trim().split(/\s+/)
+  .map(token => token.replace(/^[([|{]+|[)\]|}.,;:]+$/g, ''))
+  .filter(bare => bare && isChord(bare));
+
+// What kind of section a label names, or null for anything else
+const KINDS = [
+  ['Verse', /verse/i],
+  ['Pre-chorus', /pre[\s-]*chorus/i],
+  ['Chorus', /chorus|refrain/i],
+  ['Bridge', /bridge/i],
+];
+const kindOf = (label) => {
+  if (!label) return null;
+  const found = KINDS.find(([, pattern]) => pattern.test(label));
+  return found ? found[0] : null;
+};
+
+/**
+ * The chords of each kind of section, taken from the first one of that kind
+ * with chords. Lines are separated by bars; a pattern the section repeats is
+ * written once with a count.
+ */
+const chordChart = (stanzas) => {
+  const rows = [];
+  for (const [kind] of KINDS) {
+    const stanza = stanzas.find(s => kindOf(s.label) === kind && s.lines.some(l => l.kind === 'chords'));
+    if (!stanza) continue;
+    const lines = stanza.lines
+      .filter(line => line.kind === 'chords')
+      .map(line => chordsOnLine(line.text).join(' '))
+      .filter(Boolean);
+    if (!lines.length) continue;
+    let period = lines.length;
+    for (let p = 1; p < lines.length; p++) {
+      if (lines.length % p === 0 && lines.every((line, i) => line === lines[i % p])) { period = p; break; }
+    }
+    const times = lines.length / period;
+    rows.push({ kind, chords: lines.slice(0, period).join(' | ') + (times > 1 ? ` ×${times}` : '') });
+  }
+  return rows;
+};
+
+// The first two words of each verse, as written (never the hidden letters).
+// A song with no section labels counts every stanza as a verse.
+const verseStarts = (stanzas) => {
+  const words = stanzas.filter(s => s.lines.some(l => l.kind === 'words'));
+  const anyLabels = words.some(s => kindOf(s.label));
+  const verses = anyLabels ? words.filter(s => kindOf(s.label) === 'Verse') : words;
+  return verses.map(stanza => {
+    const line = stanza.lines.find(l => l.kind === 'words');
+    return (line.full ?? line.text).trim().split(/\s+/).slice(0, 2).join(' ');
+  });
+};
+
 const escape = (value) => String(value ?? '')
   .replace(/&/g, '&amp;')
   .replace(/</g, '&lt;')
@@ -182,8 +237,9 @@ const renderStanza = ({ label, lines }) => {
     }
   }
 
+  const firstWords = lines.find(line => line.kind === 'words');
   const body = units.map(unit => `<div class="unit">${unit
-    .map(line => `<div class="ln ${line.kind}"><span${line.full != null ? ` data-full="${escape(line.full)}" data-hidden="${escape(line.text)}"` : ''}>${escape(line.text)}</span></div>`)
+    .map(line => `<div class="ln ${line.kind}${line === firstWords ? ' first' : ''}"><span${line.full != null ? ` data-full="${escape(line.full)}" data-hidden="${escape(line.text)}"` : ''}>${escape(line.text)}</span></div>`)
     .join('')}</div>`).join('');
 
   return `<section class="stanza">${label ? `<h2>${escape(label)}</h2>` : ''}${body}</section>`;
@@ -192,11 +248,12 @@ const renderStanza = ({ label, lines }) => {
 const STYLES = `
   @page { size: A5 portrait; margin: 0; }
   :root {
-    --ink: #17171a;
-    --soft: #6b6b73;
-    --rule: #d4d4d8;
-    --accent: #1d4ed8;
-    --paper: #fffdf8;
+    /* Black and white only: emphasis comes from weight, never colour */
+    --ink: #000;
+    --soft: #000;
+    --rule: #000;
+    --accent: #000;
+    --paper: #fff;
     --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, "Liberation Mono", monospace;
     --serif: "Iowan Old Style", "Palatino Linotype", Palatino, Charter, Georgia, serif;
     --sans: -apple-system, BlinkMacSystemFont, "Helvetica Neue", Helvetica, Arial, sans-serif;
@@ -270,7 +327,19 @@ const STYLES = `
   .facts { display: flex; flex-wrap: wrap; gap: 1.2mm 5mm; margin-top: 2.6mm; font-size: 7.5pt; color: var(--soft); }
   .facts dt { display: inline; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; margin-right: 1.6mm; }
   .facts dd { display: inline; margin: 0; font-family: var(--mono); color: var(--ink); }
-  .facts dd.chordset { color: var(--accent); font-weight: 600; }
+  .facts dd.chordset { font-weight: 700; }
+
+  /* The crib: each section's chords, and how each verse starts */
+  .crib { display: flex; gap: 6mm; margin-top: 2.6mm; font-size: 7.5pt; line-height: 1.35; }
+  .crib > div { min-width: 0; }
+  .crib .chart { flex: 1.4; }
+  .crib .starts { flex: 1; }
+  .crib h3 { margin: 0 0 0.6mm; font-size: 6.5pt; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; }
+  .crib table { border-collapse: collapse; }
+  .crib th { text-align: left; font-weight: 400; padding: 0 3mm 0 0; vertical-align: top; white-space: nowrap; }
+  .crib td { font-family: var(--mono); font-weight: 700; padding: 0; }
+  .crib ol { margin: 0; padding-left: 4.5mm; }
+  .no-chords .crib .chart { display: none; }
   .facts div { white-space: nowrap; }
 
   .body {
@@ -284,8 +353,13 @@ const STYLES = `
   }
   .card.cols-2 .body { column-count: 2; column-rule: 0.4pt solid var(--rule); }
 
-  .stanza { margin: 0 0 0.85em; break-inside: avoid; }
+  .stanza { margin: 0 0 0.6em; break-inside: avoid; }
   .stanza:last-child { margin-bottom: 0; }
+  /* A short rule between one verse or chorus and the next */
+  .stanza + .stanza::before {
+    content: ""; display: block; width: 14mm;
+    margin: 0 0 0.6em; border-top: 0.5pt solid var(--ink);
+  }
   .stanza h2 {
     display: flex; align-items: center; gap: 2mm;
     margin: 0 0 0.3em;
@@ -294,12 +368,12 @@ const STYLES = `
     color: var(--soft);
     break-after: avoid;
   }
-  .stanza h2::after { content: ""; flex: 1; height: 0; border-top: 0.4pt solid var(--rule); }
   .unit { break-inside: avoid; }
   .ln { white-space: pre; }
   .ln span { display: inline-block; }
   .ln.chords { color: var(--accent); font-weight: 700; line-height: 1.05; padding-top: 0.15em; }
-  .ln.words { font-weight: 450; }
+  .ln.words { font-weight: 400; }
+  .ln.words.first { font-weight: 700; }
   .facts dd.hiding { font-family: var(--sans); }
   .no-chords .ln.chords { display: none; }
 
@@ -315,7 +389,7 @@ const STYLES = `
     display: flex; justify-content: space-between; gap: 4mm;
     margin-top: 3mm; padding-top: 1.6mm;
     border-top: 0.4pt solid var(--rule);
-    font-size: 6.5pt; color: #a1a1aa; letter-spacing: 0.04em;
+    font-size: 6.5pt; color: var(--ink); letter-spacing: 0.04em;
   }
   /* The cards after the first carry the title small, not the whole header */
   header.more { display: flex; justify-content: space-between; align-items: baseline; gap: 4mm; padding-bottom: 2mm; margin-bottom: 3.5mm; border-bottom-width: 0.4pt; }
@@ -544,8 +618,17 @@ export function cardHtml(song, { transpose = 0, visibility = 100, anchorWords = 
   const title = song?.title || 'Untitled';
   const hasChords = chords.length > 0;
 
+  const chart = chordChart(stanzas);
+  const starts = verseStarts(stanzas);
+  const crib = (chart.length || starts.length) ? `<div class="crib">${
+    chart.length ? `<div class="chart"><h3>Chords</h3><table>${chart.map(row => `<tr><th>${escape(row.kind)}</th><td>${escape(row.chords)}</td></tr>`).join('')}</table></div>` : ''
+  }${
+    starts.length ? `<div class="starts"><h3>Verses start</h3><ol>${starts.map(words => `<li>${escape(words)}…</li>`).join('')}</ol></div>` : ''
+  }</div>` : '';
+
   const facts = [];
-  if (hasChords) facts.push(`<div class="chordline"><dt>Chords</dt><dd class="chordset">${chords.map(escape).join('  ')}</dd></div>`);
+  // The chart names the chords already; the plain list is for songs without sections
+  if (hasChords && !chart.length) facts.push(`<div class="chordline"><dt>Chords</dt><dd class="chordset">${chords.map(escape).join('  ')}</dd></div>`);
   if (isHiding) {
     const kept = keep ? ` · first ${keep} word${keep === 1 ? '' : 's'} kept` : '';
     facts.push(`<div class="hidingline"><dt>Shown</dt><dd class="hiding">${shown}% of letters${kept}</dd></div>`);
@@ -610,6 +693,7 @@ export function cardHtml(song, { transpose = 0, visibility = 100, anchorWords = 
           ${keyBadge}
         </div>
         ${facts.length ? `<dl class="facts">${facts.join('')}</dl>` : ''}
+        ${crib}
       </header>
       <main class="body">${body}</main>
       <footer><span>${escape(title)}${song?.artist ? ` · ${escape(song.artist)}` : ''}</span><span><span class="count"></span>${escape(printed)}</span></footer>
