@@ -191,10 +191,12 @@ const renderStanza = ({ label, lines }) => {
 
 const STYLES = `
   :root {
-    --ink: #17171a;
-    --soft: #6b6b73;
-    --rule: #d4d4d8;
-    --paper: #fffdf8;
+    /* Everything on the card is pure black on white: a printer mixes any
+       grey from its colour inks, and as they run low the grey turns red */
+    --ink: #000;
+    --soft: #000;
+    --rule: #000;
+    --paper: #fff;
     --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, "Liberation Mono", monospace;
     --serif: "Iowan Old Style", "Palatino Linotype", Palatino, Charter, Georgia, serif;
     --sans: -apple-system, BlinkMacSystemFont, "Helvetica Neue", Helvetica, Arial, sans-serif;
@@ -280,7 +282,7 @@ const STYLES = `
     column-fill: auto;
     overflow: hidden;
   }
-  .card.cols-2 .body { column-count: 2; column-rule: 0.4pt solid var(--rule); }
+  .card.cols-2 .body { column-count: 2; column-rule: 0.4pt dotted var(--rule); }
 
   .stanza { margin: 0 0 0.85em; break-inside: avoid; }
   .stanza:last-child { margin-bottom: 0; }
@@ -292,7 +294,7 @@ const STYLES = `
     color: var(--soft);
     break-after: avoid;
   }
-  .stanza h2::after { content: ""; flex: 1; height: 0; border-top: 0.4pt solid var(--rule); }
+  .stanza h2::after { content: ""; flex: 1; height: 0; border-top: 0.4pt dotted var(--rule); }
   .unit { break-inside: avoid; }
   .ln { white-space: pre; }
   .ln span { display: inline-block; }
@@ -317,7 +319,7 @@ const STYLES = `
     display: flex; justify-content: space-between; gap: 4mm;
     margin-top: 3mm; padding-top: 1.6mm;
     border-top: 0.4pt solid var(--rule);
-    font-size: 6.5pt; color: #a1a1aa; letter-spacing: 0.04em;
+    font-size: 6.5pt; color: var(--ink); letter-spacing: 0.04em;
   }
   /* The cards after the first carry the title small, not the whole header */
   header.more { display: flex; justify-content: space-between; align-items: baseline; gap: 4mm; padding-bottom: 2mm; margin-bottom: 3.5mm; border-bottom-width: 0.4pt; }
