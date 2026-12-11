@@ -85,11 +85,14 @@ def harmony_xml(symbol):
 
 def parse(text):
     headers, bars = {}, []
+    # A song file may carry its words after the tune; they are not music
+    text = text.split('\n=== words', 1)[0]
     for raw in text.splitlines():
-        line = raw.split('#', 1)[0].rstrip() if not raw.lstrip().startswith('[') else raw.rstrip()
+        # A comment is a # standing on its own, so a sharp (F#4, [F#m]) is not one
+        line = re.split(r'(?:^|\s)#(?:\s|$)', raw, maxsplit=1)[0].rstrip()
         if not line.strip():
             continue
-        header = re.match(r'^(title|composer|key|time|tempo|mode):\s*(.*)$', line.strip())
+        header = re.match(r'^(title|composer|key|time|tempo|mode|page|library):\s*(.*)$', line.strip())
         if header and not bars:
             headers[header.group(1)] = header.group(2).strip()
             continue
