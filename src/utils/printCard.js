@@ -462,7 +462,7 @@ const FIT_SCRIPT = `
     var cards = stage.querySelectorAll('.card');
     for (var i = 0; i < cards.length; i++) {
       var count = cards[i].querySelector('footer .count');
-      if (count) count.textContent = cards.length > 1 ? 'Card ' + (i + 1) + ' of ' + cards.length + ' · ' : '';
+      if (count) count.textContent = cards.length > 1 ? 'Card ' + (i + 1) + ' of ' + cards.length : '';
       var of = cards[i].querySelector('header.more .of');
       if (of) of.textContent = (i + 1) + ' / ' + cards.length;
     }
@@ -634,7 +634,6 @@ export function cardHtml(song, { transpose = 0, visibility = 100, anchorWords = 
     ? stanzas.map(renderStanza).join('')
     : (scores.length ? '' : '<p class="empty">This song has no words yet.</p>')) + notation;
 
-  const printed = new Date().toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
 
   return `<!DOCTYPE html>
 <html lang="en">
@@ -682,7 +681,7 @@ export function cardHtml(song, { transpose = 0, visibility = 100, anchorWords = 
         ${facts.length ? `<dl class="facts">${facts.join('')}</dl>` : ''}
       </header>
       <main class="body">${body}</main>
-      <footer><span>${escape(title)}${song?.artist ? ` · ${escape(song.artist)}` : ''}</span><span><span class="count"></span>${escape(printed)}</span></footer>
+      <footer><span>${escape(title)}${song?.artist ? ` · ${escape(song.artist)}` : ''}</span><span class="count"></span></footer>
     </article>
   </div>
 <script>${FIT_SCRIPT}</script>
