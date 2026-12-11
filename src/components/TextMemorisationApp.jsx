@@ -385,7 +385,9 @@ export default function TextMemorisationApp({ initialText = '', textData, onExit
         for (let at = 0; at < blocks.length; at += 1) {
           const block = blocks[at];
           const words = blocks[at + 1];
-          const units = isChordBlock(block) && words && !isChordBlock(words) && !isSectionBlock(words)
+          // A chord line over a blank line stays a line of its own: folding it
+          // into nothing would close up the gaps between its chords
+          const units = isChordBlock(block) && words && words.textContent.trim() && !isChordBlock(words) && !isSectionBlock(words)
             ? chordWordUnits(block.textContent, words.textContent)
             : null;
 
