@@ -600,7 +600,7 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
           </IconButton>
 
           <Heading size="4" style={{ letterSpacing: '-0.01em', whiteSpace: 'nowrap' }}>
-            The Repetoire
+            The Repertoire
           </Heading>
 
           <Box style={{ flex: 1, minWidth: 0, maxWidth: 420 }}>

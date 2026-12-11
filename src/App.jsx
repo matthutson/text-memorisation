@@ -12,7 +12,7 @@ class ErrorBoundary extends React.Component {
     this.state = { hasError: false, error: null, errorInfo: null };
   }
 
-  static getDerivedStateFromError(error) {
+  static getDerivedStateFromError() {
     return { hasError: true };
   }
 
@@ -110,9 +110,9 @@ function App() {
   // Keep the tab title in sync with the current view
   useEffect(() => {
     if (route.view === 'practice' && currentText?.id === route.songId && currentText.title) {
-      document.title = `${currentText.title} — The Repetoire`;
+      document.title = `${currentText.title} — The Repertoire`;
     } else {
-      document.title = 'The Repetoire';
+      document.title = 'The Repertoire';
     }
   }, [route, currentText]);
 

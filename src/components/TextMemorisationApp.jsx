@@ -12,6 +12,7 @@ import { transposeChordText, prefersFlats, formatSteps } from '../utils/chords';
 import { track } from '../utils/usage';
 import usePracticeSession from '../hooks/usePracticeSession';
 import { exportCard } from '../utils/printCard';
+import { scoreXml, transposeMusicXml } from '../utils/transposeXml';
 
 export default function TextMemorisationApp({ initialText = '', textData, onExit, onTextDataUpdate, isDarkMode, onToggleDarkMode }) {
   // How this song was left last time it was practised
@@ -917,12 +918,15 @@ export default function TextMemorisationApp({ initialText = '', textData, onExit
         // Fix for "toLowerCase" error:
         // Create a Blob from the string and load it as a URL.
         // This forces OSMD to treat it as a file download, which is its most robust path.
-        // A stored file loads from its address (OSMD unpacks .mxl itself);
-        // the older inline score goes through a Blob, OSMD's most robust path
-        if (activeScore.url) {
+        // In the written key a stored file loads from its address (OSMD
+        // unpacks .mxl itself). Otherwise the score is moved to the song's
+        // key first, and like the older inline score goes through a Blob,
+        // OSMD's most robust path.
+        if (activeScore.url && !transpose) {
           await osmd.load(activeScore.url);
         } else {
-          const blob = new Blob([activeScore.xml], { type: 'application/xml' });
+          const xml = transposeMusicXml(await scoreXml(activeScore), transpose);
+          const blob = new Blob([xml], { type: 'application/xml' });
           objectUrl = URL.createObjectURL(blob);
           await osmd.load(objectUrl);
         }
@@ -968,7 +972,7 @@ export default function TextMemorisationApp({ initialText = '', textData, onExit
     };
     // activeScoreKey stands for activeScore, which is a new object every render
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentTab, activeScoreKey]);
+  }, [currentTab, activeScoreKey, transpose]);
 
   // Add MusicXML scores to the song: .xml, .musicxml or compressed .mxl
   const handleMusicXMLUpload = async (event) => {
@@ -1512,11 +1516,22 @@ export default function TextMemorisationApp({ initialText = '', textData, onExit
                 /* On a phone the header is overhead: the words matter more, so
                    the labels go, the controls shrink and it stays on one row. */
                 @media (max-width: 640px) {
-                  .practice-header .header-row { gap: 8px !important; padding: 4px 8px !important; }
+                  .practice-header .header-row { gap: 6px !important; padding: 4px 8px !important; }
+                  /* Dark mode is a setting, not a practice control: on a phone it
+                     lives on the home page, so the row keeps to one line */
+                  .practice-header .header-phone-optional { display: none !important; }
                   .practice-header .header-label { display: none !important; }
                   .practice-header button { min-height: 30px !important; height: 30px !important; }
-                  .practice-header .header-slider { width: 76px !important; }
-                  .practice-header button { font-size: 11px !important; padding: 0 8px !important; }
+                  .practice-header .header-slider { width: 52px !important; }
+                  .practice-header .header-row { padding: 4px 6px !important; flex-wrap: nowrap !important; }
+                  .practice-header .header-row > * { flex-shrink: 0; }
+                  .practice-header .header-row .rt-Flex:has(.header-slider) { flex-shrink: 1; min-width: 0; }
+                  .practice-header .header-slider { flex: 1 1 52px; min-width: 32px; }
+                  .practice-header .header-row > .rt-Separator,
+                  .practice-header .header-row > div:empty { display: none !important; }
+                  .practice-header .header-row .rt-Flex { gap: 4px !important; }
+                  .practice-header .header-row > button:first-child { width: 30px !important; min-width: 30px !important; }
+                  .practice-header button { font-size: 11px !important; padding: 0 7px !important; }
                   .practice-header .header-tabs-optional { display: none !important; }
                   .practice-header .header-words { width: 22px !important; }
                   .practice-header .header-short { display: inline !important; }
@@ -1631,7 +1646,8 @@ export default function TextMemorisationApp({ initialText = '', textData, onExit
                 <Tooltip content={isDarkMode ? 'Light mode' : 'Dark mode'}>
                   <button
                     onClick={onToggleDarkMode}
-                    className={`flex items-center justify-center px-2 -my-2 transition-colors ${isDarkMode ? 'text-gray-300 hover:bg-gray-700' : 'text-gray-700 hover:bg-gray-100'}`}
+                    aria-label={isDarkMode ? 'Light mode' : 'Dark mode'}
+                    className={`header-phone-optional flex items-center justify-center px-2 -my-2 transition-colors ${isDarkMode ? 'text-gray-300 hover:bg-gray-700' : 'text-gray-700 hover:bg-gray-100'}`}
                   >
                     {isDarkMode ? (
                       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -2039,53 +2055,56 @@ export default function TextMemorisationApp({ initialText = '', textData, onExit
                       <div className={`max-w-7xl mx-auto transition-colors ${isDarkMode ? 'text-white' : 'text-black'}`}>
                         {/* Simple Playback Controls - at the top below nav */}
                         {activeScore && (
-                          <div className={`border-b px-4 py-3 flex items-center gap-3 transition-colors ${isDarkMode ? 'border-gray-700 bg-gray-800' : 'border-gray-200 bg-white'
-                            }`}>
-                            <button
-                              onClick={handlePlayPause}
-                              className={`px-4 py-2 text-sm font-bold uppercase tracking-wider transition-colors ${isPlayingMusic
-                                ? (isDarkMode ? 'bg-green-700 text-white hover:bg-green-600' : 'bg-green-800 text-white hover:bg-green-900')
-                                : (isDarkMode
-                                  ? 'bg-gray-700 text-white hover:bg-gray-600'
-                                  : 'bg-black text-white hover:bg-gray-900')
-                                }`}
-                            >
-                              {isPlayingMusic ? 'Pause' : 'Play'}
-                            </button>
-                            <button
-                              onClick={handleStop}
-                              className={`px-4 py-2 text-sm font-bold uppercase tracking-wider transition-colors ${isDarkMode
-                                ? 'bg-gray-700 text-white hover:bg-gray-600'
-                                : 'bg-black text-white hover:bg-gray-900'
-                                }`}
-                            >
-                              Stop
-                            </button>
-                            <div className="ml-auto flex items-center gap-2">
-                              <label className={`px-3 py-1 text-xs uppercase tracking-wider font-medium border cursor-pointer transition-colors ${isDarkMode
-                                ? 'border-gray-600 text-gray-200 hover:border-gray-500 hover:bg-gray-700'
-                                : 'border-gray-300 text-black hover:border-black hover:bg-gray-50'
-                                }`}>
-                                <input
-                                  type="file"
-                                  accept=".xml,.musicxml,.mxl"
-                                  multiple
-                                  onChange={handleMusicXMLUpload}
-                                  className="hidden"
-                                />
-                                {isSavingScore ? 'Saving…' : 'Add score'}
-                              </label>
-                              <button
-                                onClick={handleRemoveMusicXML}
-                                className={`px-3 py-1 text-xs uppercase tracking-wider font-medium border-[1.5px] transition-colors ${isDarkMode
-                                  ? 'border-red-600 text-red-400 hover:bg-red-900 hover:border-red-500'
-                                  : 'border-red-300 text-red-600 hover:bg-red-50 hover:border-red-600'
-                                  }`}
-                              >
-                                Remove
-                              </button>
-                            </div>
-                          </div>
+                          <Flex
+                            align="center"
+                            gap="3"
+                            wrap="wrap"
+                            px="4"
+                            py="3"
+                            style={{ borderBottom: `1px solid ${isDarkMode ? '#374151' : '#e5e7eb'}`, background: isDarkMode ? '#1f2937' : '#ffffff' }}
+                          >
+                            <Flex gap="2">
+                              <Button size="2" color={isPlayingMusic ? 'green' : undefined} onClick={handlePlayPause} style={{ minWidth: 76 }}>
+                                {isPlayingMusic ? 'Pause' : 'Play'}
+                              </Button>
+                              <Button size="2" variant="soft" color="gray" onClick={handleStop}>Stop</Button>
+                            </Flex>
+                            <Flex align="center" gap="2" ml="3">
+                              <Tooltip content="Move the score and its tab up or down by semitones, with the chords">
+                                <Text size="1" weight="medium" color="gray" style={{ textTransform: 'uppercase', letterSpacing: '0.05em' }}>Key</Text>
+                              </Tooltip>
+                              <IconButton variant="outline" size="2" aria-label="Down a semitone" onClick={() => { setTranspose(Math.max(-11, transpose - 1)); track('music.transpose', 'down'); }}>
+                                <span style={{ fontSize: 15, fontWeight: 'bold', lineHeight: 1 }}>−</span>
+                              </IconButton>
+                              <Tooltip content={transpose ? 'Back to the written key' : 'The written key'}>
+                                <Text
+                                  size="2"
+                                  onClick={() => { if (transpose) { setTranspose(0); track('music.transpose', 'reset'); } }}
+                                  style={{ width: 28, textAlign: 'center', fontVariantNumeric: 'tabular-nums', cursor: transpose ? 'pointer' : 'default', color: transpose ? '#3b82f6' : undefined }}
+                                >
+                                  {formatSteps(transpose)}
+                                </Text>
+                              </Tooltip>
+                              <IconButton variant="outline" size="2" aria-label="Up a semitone" onClick={() => { setTranspose(Math.min(11, transpose + 1)); track('music.transpose', 'up'); }}>
+                                <span style={{ fontSize: 15, fontWeight: 'bold', lineHeight: 1 }}>+</span>
+                              </IconButton>
+                            </Flex>
+                            <Flex gap="2" ml="auto">
+                              <Button size="2" variant="outline" asChild disabled={isSavingScore}>
+                                <label style={{ cursor: 'pointer' }}>
+                                  <input
+                                    type="file"
+                                    accept=".xml,.musicxml,.mxl"
+                                    multiple
+                                    onChange={handleMusicXMLUpload}
+                                    style={{ display: 'none' }}
+                                  />
+                                  {isSavingScore ? 'Saving…' : 'Add score'}
+                                </label>
+                              </Button>
+                              <Button size="2" variant="soft" color="red" onClick={handleRemoveMusicXML}>Remove</Button>
+                            </Flex>
+                          </Flex>
                         )}
 
                         {/* Content Area */}

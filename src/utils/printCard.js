@@ -561,7 +561,12 @@ export function cardHtml(song, { transpose = 0, visibility = 100, anchorWords = 
   const labelScores = scores.length > 1 || stanzas.length > 0;
   // Each system is a window onto the score's one drawing, so the card can
   // break a long score between systems as it breaks words between lines
-  const notation = scores.map(score => `<section class="stanza score">${labelScores ? `<h2>${escape(score.name)}</h2>` : ''}${
+  // A score named after the song says nothing its heading should repeat
+  const label = (score) => {
+    const plain = (value) => String(value || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+    return plain(score.name) === plain(song?.title) || score.name === 'Score' ? 'Notation' : score.name;
+  };
+  const notation = scores.map(score => `<section class="stanza score">${labelScores ? `<h2>${escape(label(score))}</h2>` : ''}${
     score.bands.map(band => `<div class="unit"><svg class="system" viewBox="0 ${band.top.toFixed(1)} ${score.width.toFixed(1)} ${band.height.toFixed(1)}" preserveAspectRatio="xMidYMin meet"><use href="#${score.id}"/></svg></div>`).join('')
   }</section>`).join('');
   const drawings = scores.length
@@ -639,7 +644,7 @@ export async function exportCard(song, options = {}) {
     tab.document.close();
   }
 
-  const scores = song?.scores?.length ? await scoresToSvg(song.scores) : [];
+  const scores = song?.scores?.length ? await scoresToSvg(song.scores, { transpose: options.transpose }) : [];
   const html = cardHtml(song, { ...options, scores });
   const url = URL.createObjectURL(new Blob([html], { type: 'text/html' }));
 

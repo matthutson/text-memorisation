@@ -10,6 +10,8 @@ const CARD_TEXT_WIDTH = 476;
 // OSMD measures its layout in units of 10 pixels at zoom 1
 const UNIT_PX = 10;
 
+import { scoreXml, transposeMusicXml } from './transposeXml';
+
 let drawingCount = 0;
 
 /**
@@ -37,7 +39,7 @@ const systemBands = (osmd, height) => {
  * each band as its own window onto the one drawing, so a long score can run
  * over several cards, breaking only between systems.
  */
-export async function scoreToSvg(score, { width = CARD_TEXT_WIDTH, zoom = 0.52 } = {}) {
+export async function scoreToSvg(score, { width = CARD_TEXT_WIDTH, zoom = 0.52, transpose = 0 } = {}) {
   const { OpenSheetMusicDisplay } = await import('opensheetmusicdisplay');
 
   const host = document.createElement('div');
@@ -60,10 +62,11 @@ export async function scoreToSvg(score, { width = CARD_TEXT_WIDTH, zoom = 0.52 }
       drawingParameters: 'compacttight',
       pageFormat: 'Endless'
     });
-    if (score.url) {
+    if (score.url && !transpose) {
       await osmd.load(score.url);
     } else {
-      objectUrl = URL.createObjectURL(new Blob([score.xml], { type: 'application/xml' }));
+      const xml = transposeMusicXml(await scoreXml(score), transpose);
+      objectUrl = URL.createObjectURL(new Blob([xml], { type: 'application/xml' }));
       await osmd.load(objectUrl);
     }
     osmd.zoom = 1;
@@ -90,10 +93,10 @@ export async function scoreToSvg(score, { width = CARD_TEXT_WIDTH, zoom = 0.52 }
 }
 
 /** Every score that can be drawn, as { name, id, width, defs, bands } */
-export async function scoresToSvg(scores = []) {
+export async function scoresToSvg(scores = [], { transpose = 0 } = {}) {
   const drawn = [];
   for (const score of scores) {
-    const drawing = await scoreToSvg(score);
+    const drawing = await scoreToSvg(score, { transpose });
     if (drawing) drawn.push({ name: score.name, ...drawing });
   }
   return drawn;

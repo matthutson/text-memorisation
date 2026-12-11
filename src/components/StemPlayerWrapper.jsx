@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { track } from '../utils/usage';
 import { Badge, Box, Button, Flex, IconButton, Progress, Slider, Text, TextField } from '@radix-ui/themes';
 import { db } from '../utils/db';
@@ -60,9 +60,13 @@ const StemPlayerWrapper = ({ stems = [], setStems, textId, youtubeUrl = '', onSt
         });
     }, [engine, stems, levels]);
 
+    // The splitter's balance is only worth asking for once the panel is open
+    const askedForMinutes = useRef(false);
     useEffect(() => {
+        if (!isVisible || askedForMinutes.current) return;
+        askedForMinutes.current = true;
         getMinutesLeft().then(setMinutesLeft);
-    }, []);
+    }, [isVisible]);
 
     // While a YouTube fetch is queued or running, follow it here
     useEffect(() => {
