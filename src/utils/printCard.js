@@ -162,6 +162,21 @@ const chordsUsed = (stanzas) => {
   return [...seen];
 };
 
+// The first three words of every verse, as { name: 'V1', words }. Verses are
+// the stanzas labelled as such; a song with none labelled counts every
+// unlabelled stanza as a verse. Hidden letters are read in full.
+const verseOpeners = (stanzas) => {
+  const labelled = stanzas.some(stanza => /verse/i.test(stanza.label || ''));
+  const verses = stanzas.filter(stanza => labelled ? /verse/i.test(stanza.label || '') : !stanza.label);
+  return verses.map((stanza, index) => {
+    const line = stanza.lines.find(l => l.kind === 'words');
+    const words = String(line?.full ?? line?.text ?? '').trim().split(/\s+/).slice(0, 3).join(' ')
+      .replace(/[,.;:!?]+$/, '');
+    const number = (stanza.label || '').match(/\d+/)?.[0] || String(index + 1);
+    return { name: `V${number}`, words };
+  }).filter(opener => opener.words);
+};
+
 const escape = (value) => String(value ?? '')
   .replace(/&/g, '&amp;')
   .replace(/</g, '&lt;')
@@ -272,6 +287,10 @@ const STYLES = `
   .facts dd { display: inline; margin: 0; font-family: var(--mono); color: var(--ink); }
   .facts dd.chordset { color: var(--ink); font-weight: 600; }
   .facts div { white-space: nowrap; }
+  .facts .verses { flex-basis: 100%; white-space: normal; display: flex; flex-wrap: wrap; gap: 0.8mm 4mm; color: var(--ink); }
+  .facts .opener { white-space: nowrap; }
+  .facts .opener b { font-weight: 700; margin-right: 0.8mm; }
+  .facts .opener b::after { content: ":"; }
 
   .body {
     flex: 1; min-height: 0;
@@ -300,7 +319,6 @@ const STYLES = `
   .ln span { display: inline-block; }
   .ln.chords { color: var(--ink); font-weight: 700; line-height: 1.05; padding-top: 0.15em; }
   .ln.words { font-weight: 450; }
-  .facts dd.hiding { font-family: var(--sans); }
   .no-chords .ln.chords { display: none; }
 
   /* Notation: after the words, across the whole card even when the words
@@ -312,7 +330,6 @@ const STYLES = `
   .no-notation .score { display: none; }
   body[data-orientation="landscape"] .card { width: 210mm; height: 148mm; }
   .no-chords .facts .chordline { display: none; }
-  body:not(.all-shown) .when-hiding + .when-shown, .all-shown .when-hiding { display: none; }
 
   footer {
     flex: none;
@@ -594,12 +611,11 @@ export function cardHtml(song, { transpose = 0, visibility = 100, anchorWords = 
 
   const facts = [];
   if (hasChords) facts.push(`<div class="chordline"><dt>Chords</dt><dd class="chordset">${chords.map(escape).join('  ')}</dd></div>`);
-  // How much of the words shows, always: all of them when none are hidden,
-  // or when the preview's Hide text is off
-  if (stanzas.length) {
-    const kept = keep ? ` · first ${keep} word${keep === 1 ? '' : 's'} kept` : '';
-    const hidden = isHiding ? `<span class="when-hiding">${shown}% of letters</span>` : '';
-    facts.push(`<div class="hidingline"><dt>Shown</dt><dd class="hiding">${hidden}<span class="when-shown">All letters</span>${kept}</dd></div>`);
+  // How each verse starts, as a prompt however much of the words is hidden
+  const openers = verseOpeners(stanzas);
+  if (openers.length) {
+    facts.push(`<div class="verses">${openers.map(({ name, words }) =>
+      `<span class="opener"><b>${escape(name)}</b> ${escape(words)}</span>`).join('')}</div>`);
   }
   if (song?.strummingPattern) facts.push(`<div><dt>Strum</dt><dd>${escape(song.strummingPattern)}</dd></div>`);
 
