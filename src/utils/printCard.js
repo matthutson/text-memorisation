@@ -310,7 +310,7 @@ const STYLES = `
   .no-notation .score { display: none; }
   body[data-orientation="landscape"] .card { width: 210mm; height: 148mm; }
   .no-chords .facts .chordline { display: none; }
-  .all-shown .facts .hidingline { display: none; }
+  body:not(.all-shown) .when-hiding + .when-shown, .all-shown .when-hiding { display: none; }
 
   footer {
     flex: none;
@@ -592,9 +592,12 @@ export function cardHtml(song, { transpose = 0, visibility = 100, anchorWords = 
 
   const facts = [];
   if (hasChords) facts.push(`<div class="chordline"><dt>Chords</dt><dd class="chordset">${chords.map(escape).join('  ')}</dd></div>`);
-  if (isHiding) {
+  // How much of the words shows, always: all of them when none are hidden,
+  // or when the preview's Hide text is off
+  if (stanzas.length) {
     const kept = keep ? ` · first ${keep} word${keep === 1 ? '' : 's'} kept` : '';
-    facts.push(`<div class="hidingline"><dt>Shown</dt><dd class="hiding">${shown}% of letters${kept}</dd></div>`);
+    const hidden = isHiding ? `<span class="when-hiding">${shown}% of letters</span>` : '';
+    facts.push(`<div class="hidingline"><dt>Shown</dt><dd class="hiding">${hidden}<span class="when-shown">All letters</span>${kept}</dd></div>`);
   }
   if (song?.strummingPattern) facts.push(`<div><dt>Strum</dt><dd>${escape(song.strummingPattern)}</dd></div>`);
 
