@@ -190,7 +190,6 @@ const renderStanza = ({ label, lines }) => {
 };
 
 const STYLES = `
-  @page { size: A5 portrait; margin: 0; }
   :root {
     --ink: #17171a;
     --soft: #6b6b73;
@@ -310,6 +309,7 @@ const STYLES = `
   .score .system { display: block; width: 100%; height: auto; }
   .drawings { position: absolute; width: 0; height: 0; overflow: hidden; }
   .no-notation .score { display: none; }
+  body[data-orientation="landscape"] .card { width: 210mm; height: 148mm; }
   .no-chords .facts .chordline { display: none; }
   .all-shown .facts .hidingline { display: none; }
 
@@ -333,6 +333,7 @@ const STYLES = `
     .stage { display: block; padding: 0; }
     /* A hair under A5, so rounding never pushes a blank page out */
     .card { box-shadow: none; height: 209.5mm; page-break-after: always; break-after: page; }
+    body[data-orientation="landscape"] .card { height: 147.5mm; }
     .card:last-child { page-break-after: auto; break-after: auto; }
   }
 `;
@@ -467,12 +468,24 @@ const FIT_SCRIPT = `
     return cards.length;
   }
 
+  // One card again, holding the words without the notation
+  function wordsOnly() {
+    reset();
+    Array.prototype.slice.call(bodyOf(first).querySelectorAll(':scope > .score'))
+      .forEach(function (score) { score.remove(); });
+  }
+
   function fit() {
     reset();
     // The words alone decide the type and the columns; the notation follows
     // them across the full width of the card, on the cards it needs
+    var orientation = document.body.getAttribute('data-orientation') || 'portrait';
+    var tabToggle = document.getElementById('tab-toggle');
+    var variant = orientation + (tabToggle && !tabToggle.checked ? '-notab' : '-tab');
+    document.getElementById('page-size').textContent = '@page { size: A5 ' + orientation + '; margin: 0; }';
     var scores = Array.prototype.slice.call(bodyOf(first).querySelectorAll(':scope > .score'));
     scores.forEach(function (score) { score.remove(); });
+    scores = scores.filter(function (score) { return score.getAttribute('data-variant') === variant; });
     var mode = document.body.getAttribute('data-columns') || 'auto';
     var one = mode === '2' ? 0 : largestOnOne(1, 12, 7.5);
     var two = mode === '1' ? 0 : largestOnOne(2, 10, 6.5);
@@ -487,7 +500,8 @@ const FIT_SCRIPT = `
       setLayout(first, 2, two);
     } else {
       // Not one card's worth: more cards, at type every line fits across
-      columns = mode === '2' ? 2 : 1;
+      // A card on its side is wide enough that two columns read best
+      columns = mode === '2' || (mode === 'auto' && orientation === 'landscape') ? 2 : 1;
       size = largestAcross(columns, 7);
       if (!size && columns === 2) {
         // Lines this long would be cut by two columns: use one instead
@@ -496,6 +510,17 @@ const FIT_SCRIPT = `
         size = largestAcross(1, 7);
       }
       if (!size) size = largestAcross(1, 5) || 5;
+      // On its side a card holds few lines, so the words take as few cards
+      // as type of 7 pt allows, at the largest size that keeps to that many
+      if (orientation === 'landscape' && size > 7) {
+        var fewest = paginate(columns, 7);
+        for (var tried = size; tried > 7; tried -= 0.25) {
+          wordsOnly();
+          if (paginate(columns, tried) <= fewest) break;
+        }
+        size = Math.max(7, tried);
+        wordsOnly();
+      }
       cards = 0;
     }
     if (scores.length) {
@@ -526,6 +551,12 @@ const FIT_SCRIPT = `
     document.body.setAttribute('data-columns', event.target.value);
     fit();
   });
+  document.getElementById('orientation').addEventListener('change', function (event) {
+    document.body.setAttribute('data-orientation', event.target.value);
+    fit();
+  });
+  var tabToggle = document.getElementById('tab-toggle');
+  if (tabToggle) tabToggle.addEventListener('change', fit);
   var notationToggle = document.getElementById('notation-toggle');
   if (notationToggle) notationToggle.addEventListener('change', function (event) {
     document.body.classList.toggle('no-notation', !event.target.checked);
@@ -582,12 +613,18 @@ export function cardHtml(song, { transpose = 0, visibility = 100, anchorWords = 
     const plain = (value) => String(value || '').toLowerCase().replace(/[^a-z0-9]/g, '');
     return plain(score.name) === plain(song?.title) || score.name === 'Score' ? 'Notation' : score.name;
   };
-  const notation = scores.map(score => `<section class="stanza score">${labelScores ? `<h2>${escape(label(score))}</h2>` : ''}${
-    score.bands.map(band => `<div class="unit"><svg class="system" viewBox="0 ${band.top.toFixed(1)} ${score.width.toFixed(1)} ${band.height.toFixed(1)}" preserveAspectRatio="xMidYMin meet"><use href="#${score.id}"/></svg></div>`).join('')
-  }</section>`).join('');
+  // Each score comes drawn for both ways up, with and without its tab; the
+  // card shows the one its controls ask for
+  const notation = scores.map(score => Object.entries(score.variants).map(([variant, drawing]) =>
+    `<section class="stanza score" data-variant="${variant}">${labelScores ? `<h2>${escape(label(score))}</h2>` : ''}${
+      drawing.bands.map(band => `<div class="unit"><svg class="system" viewBox="0 ${band.top.toFixed(1)} ${drawing.width.toFixed(1)} ${band.height.toFixed(1)}" preserveAspectRatio="xMidYMin meet"><use href="#${drawing.id}"/></svg></div>`).join('')
+    }</section>`).join('')).join('');
+  const defs = new Map();
+  scores.forEach(score => Object.values(score.variants).forEach(drawing => defs.set(drawing.id, drawing.defs)));
   const drawings = scores.length
-    ? `<svg class="drawings" aria-hidden="true"><defs>${scores.map(score => score.defs).join('')}</defs></svg>`
+    ? `<svg class="drawings" aria-hidden="true"><defs>${[...defs.values()].join('')}</defs></svg>`
     : '';
+  const anyTab = scores.some(score => score.hasTab);
 
   const body = (stanzas.length
     ? stanzas.map(renderStanza).join('')
@@ -602,14 +639,22 @@ export function cardHtml(song, { transpose = 0, visibility = 100, anchorWords = 
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escape(title)}${song?.artist ? ` — ${escape(song.artist)}` : ''} · A5 card</title>
 <style>${STYLES}</style>
+<style id="page-size">@page { size: A5 portrait; margin: 0; }</style>
 </head>
-<body data-columns="auto">
+<body data-columns="auto" data-orientation="portrait">
   ${drawings}
   <div class="bar">
     <div class="what"><b>${escape(title)}</b> · A5 card · <span id="fit-note"></span></div>
     ${hasChords ? '<label><input type="checkbox" id="chords-toggle" checked> Chords</label>' : '<input type="checkbox" id="chords-toggle" checked hidden>'}
     ${isHiding ? `<label><input type="checkbox" id="hiding-toggle" checked> Hide text (${shown}%)</label>` : ''}
     ${scores.length ? '<label><input type="checkbox" id="notation-toggle" checked> Notation</label>' : ''}
+    ${anyTab ? '<label><input type="checkbox" id="tab-toggle" checked> Tab</label>' : ''}
+    <label>Card
+      <select id="orientation">
+        <option value="portrait">Portrait</option>
+        <option value="landscape">Landscape</option>
+      </select>
+    </label>
     <label>Layout
       <select id="columns">
         <option value="auto">Best fit</option>
@@ -660,7 +705,7 @@ export async function exportCard(song, options = {}) {
     tab.document.close();
   }
 
-  const scores = song?.scores?.length ? await scoresToSvg(song.scores, { transpose: options.transpose }) : [];
+  const scores = song?.scores?.length ? await scoresToSvg(song.scores, { transpose: options.scoreTranspose || 0 }) : [];
   const html = cardHtml(song, { ...options, scores });
   const url = URL.createObjectURL(new Blob([html], { type: 'text/html' }));
 

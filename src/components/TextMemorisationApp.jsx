@@ -52,6 +52,9 @@ export default function TextMemorisationApp({ initialText = '', textData, onExit
   const [anchorWords, setAnchorWords] = useState(() => numberOr(saved.anchorWords, 2, { min: 0, max: 5 }));
   // Semitones the chord lines are shifted by
   const [transpose, setTranspose] = useState(() => numberOr(saved.transpose, 0, { min: -11, max: 11 }));
+  // Semitones the notation is shifted by, apart from the words: a score is
+  // often in another key than the chords written over the words
+  const [scoreTranspose, setScoreTranspose] = useState(() => numberOr(saved.scoreTranspose, 0, { min: -11, max: 11 }));
   const [engine, setEngine] = useState(null); // the audio engine, owned by the transport bar
   const [bookmarks, setBookmarks] = useState(() => loadBookmarks(textData));
   const [isMarkMode, setIsMarkMode] = useState(false);
@@ -781,6 +784,7 @@ export default function TextMemorisationApp({ initialText = '', textData, onExit
       visibility,
       anchorWords,
       transpose,
+      scoreTranspose,
       isFollowing,
       autoScroll: autoScrollChoice,
       screenKind,
@@ -791,7 +795,7 @@ export default function TextMemorisationApp({ initialText = '', textData, onExit
       metronomeBPM,
       metronomeMeter
     });
-  }, [songId, visibility, anchorWords, transpose, isFollowing, autoScrollChoice, screenKind, autoFit,
+  }, [songId, visibility, anchorWords, transpose, scoreTranspose, isFollowing, autoScrollChoice, screenKind, autoFit,
       fontSize, columnWidth, autoScrollSpeed, metronomeBPM, metronomeMeter]);
 
   const handleStartPractising = () => {
@@ -922,10 +926,10 @@ export default function TextMemorisationApp({ initialText = '', textData, onExit
         // unpacks .mxl itself). Otherwise the score is moved to the song's
         // key first, and like the older inline score goes through a Blob,
         // OSMD's most robust path.
-        if (activeScore.url && !transpose) {
+        if (activeScore.url && !scoreTranspose) {
           await osmd.load(activeScore.url);
         } else {
-          const xml = transposeMusicXml(await scoreXml(activeScore), transpose);
+          const xml = transposeMusicXml(await scoreXml(activeScore), scoreTranspose);
           const blob = new Blob([xml], { type: 'application/xml' });
           objectUrl = URL.createObjectURL(blob);
           await osmd.load(objectUrl);
@@ -972,7 +976,7 @@ export default function TextMemorisationApp({ initialText = '', textData, onExit
     };
     // activeScoreKey stands for activeScore, which is a new object every render
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentTab, activeScoreKey, transpose]);
+  }, [currentTab, activeScoreKey, scoreTranspose]);
 
   // Add MusicXML scores to the song: .xml, .musicxml or compressed .mxl
   const handleMusicXMLUpload = async (event) => {
@@ -1630,7 +1634,7 @@ export default function TextMemorisationApp({ initialText = '', textData, onExit
                 {textData && (
                   <Tooltip content="Print as an A5 card">
                     <button
-                      onClick={() => { exportCard({ ...textData, content: text }, { transpose, visibility, anchorWords }); track('song.print', 'practice'); }}
+                      onClick={() => { exportCard({ ...textData, content: text }, { transpose, scoreTranspose, visibility, anchorWords }); track('song.print', 'practice'); }}
                       aria-label="Print as an A5 card"
                       className={`flex items-center justify-center px-2 -my-2 transition-colors ${isDarkMode ? 'text-gray-300 hover:bg-gray-700' : 'text-gray-700 hover:bg-gray-100'}`}
                     >
@@ -2073,19 +2077,19 @@ export default function TextMemorisationApp({ initialText = '', textData, onExit
                               <Tooltip content="Move the score and its tab up or down by semitones, with the chords">
                                 <Text size="1" weight="medium" color="gray" style={{ textTransform: 'uppercase', letterSpacing: '0.05em' }}>Key</Text>
                               </Tooltip>
-                              <IconButton variant="outline" size="2" aria-label="Down a semitone" onClick={() => { setTranspose(Math.max(-11, transpose - 1)); track('music.transpose', 'down'); }}>
+                              <IconButton variant="outline" size="2" aria-label="Down a semitone" onClick={() => { setScoreTranspose(Math.max(-11, scoreTranspose - 1)); track('music.transpose', 'down'); }}>
                                 <span style={{ fontSize: 15, fontWeight: 'bold', lineHeight: 1 }}>−</span>
                               </IconButton>
-                              <Tooltip content={transpose ? 'Back to the written key' : 'The written key'}>
+                              <Tooltip content={scoreTranspose ? 'Back to the written key' : 'The written key'}>
                                 <Text
                                   size="2"
-                                  onClick={() => { if (transpose) { setTranspose(0); track('music.transpose', 'reset'); } }}
-                                  style={{ width: 28, textAlign: 'center', fontVariantNumeric: 'tabular-nums', cursor: transpose ? 'pointer' : 'default', color: transpose ? '#3b82f6' : undefined }}
+                                  onClick={() => { if (scoreTranspose) { setScoreTranspose(0); track('music.transpose', 'reset'); } }}
+                                  style={{ width: 28, textAlign: 'center', fontVariantNumeric: 'tabular-nums', cursor: scoreTranspose ? 'pointer' : 'default', color: scoreTranspose ? '#3b82f6' : undefined }}
                                 >
-                                  {formatSteps(transpose)}
+                                  {formatSteps(scoreTranspose)}
                                 </Text>
                               </Tooltip>
-                              <IconButton variant="outline" size="2" aria-label="Up a semitone" onClick={() => { setTranspose(Math.min(11, transpose + 1)); track('music.transpose', 'up'); }}>
+                              <IconButton variant="outline" size="2" aria-label="Up a semitone" onClick={() => { setScoreTranspose(Math.min(11, scoreTranspose + 1)); track('music.transpose', 'up'); }}>
                                 <span style={{ fontSize: 15, fontWeight: 'bold', lineHeight: 1 }}>+</span>
                               </IconButton>
                             </Flex>
