@@ -7,6 +7,12 @@
 // A5 less the card's margins, in CSS pixels: 126mm
 const CARD_TEXT_WIDTH = 476;
 
+// A5 on its side less the same margins: 188mm
+const WIDE_TEXT_WIDTH = 710;
+
+// The sizes a landscape tune is drawn at; the card keeps the largest that fits
+const WIDE_ZOOMS = [0.5, 0.62, 0.75, 0.9, 1.05, 1.25, 1.45];
+
 // OSMD measures its layout in units of 10 pixels at zoom 1
 const UNIT_PX = 10;
 
@@ -89,12 +95,25 @@ export async function scoreToSvg(score, { width = CARD_TEXT_WIDTH, zoom = 0.52 }
   }
 }
 
-/** Every score that can be drawn, as { name, id, width, defs, bands } */
-export async function scoresToSvg(scores = []) {
+/**
+ * Every score that can be drawn, as { name, id, width, defs, bands }. With
+ * `wide`, each also carries `wide`: the score drawn across a landscape card at
+ * each of several sizes, as [{ zoom, id, width, defs, bands }].
+ */
+export async function scoresToSvg(scores = [], { wide = false } = {}) {
   const drawn = [];
   for (const score of scores) {
     const drawing = await scoreToSvg(score);
-    if (drawing) drawn.push({ name: score.name, ...drawing });
+    if (!drawing) continue;
+    const entry = { name: score.name, ...drawing };
+    if (wide) {
+      entry.wide = [];
+      for (const zoom of WIDE_ZOOMS) {
+        const big = await scoreToSvg(score, { width: WIDE_TEXT_WIDTH, zoom });
+        if (big) entry.wide.push({ zoom, ...big });
+      }
+    }
+    drawn.push(entry);
   }
   return drawn;
 }

@@ -396,6 +396,15 @@ const STYLES = `
   header.more .name { font-family: var(--serif); font-size: 11pt; font-weight: 600; }
   header.more .of { font-size: 7pt; color: var(--soft); letter-spacing: 0.08em; text-transform: uppercase; }
 
+  /* The tune on its side: on screen the card lies landscape; in print it
+     stays an A5 page and its contents turn a quarter, top to the left */
+  .card.landscape { width: 210mm; height: 148mm; padding: 0; }
+  .card.landscape .turn {
+    width: 100%; height: 100%;
+    padding: 9mm 11mm 7mm;
+    display: flex; flex-direction: column;
+  }
+
   .empty { color: var(--soft); font-family: var(--sans); font-style: italic; }
 
   @media print {
@@ -405,6 +414,13 @@ const STYLES = `
     /* A hair under A5, so rounding never pushes a blank page out */
     .card { box-shadow: none; height: 209.5mm; page-break-after: always; break-after: page; }
     .card:last-child { page-break-after: auto; break-after: auto; }
+    .card.landscape { width: 148mm; height: 209.5mm; }
+    .card.landscape .turn {
+      position: absolute; top: 0; left: 0;
+      width: 209.5mm; height: 148mm;
+      transform-origin: top left;
+      transform: translateY(209.5mm) rotate(-90deg);
+    }
   }
 `;
 
@@ -454,7 +470,8 @@ const FIT_SCRIPT = `
   // The tune goes on a card of its own after the words, so printed on both
   // sides it lands on the back. A song that is only a tune keeps it in front.
   function tuneOnBack() {
-    return document.body.getAttribute('data-tune') === 'back' &&
+    var place = document.body.getAttribute('data-tune');
+    return (place === 'back' || place === 'landscape') &&
       !document.body.classList.contains('no-notation') &&
       originals.some(isScore) && originals.some(function (node) { return !isScore(node); });
   }
@@ -493,8 +510,10 @@ const FIT_SCRIPT = `
   function newCard(columns, size, side) {
     var card = document.createElement('article');
     card.className = 'card' + (side ? ' ' + side : '');
-    card.innerHTML = '<header class="more"><span class="name"></span><span class="of"></span></header>' +
+    var inside = '<header class="more"><span class="name"></span><span class="of"></span></header>' +
       '<main class="body"></main>' + first.querySelector('footer').outerHTML;
+    // A landscape card turns its contents a quarter on the printed page
+    card.innerHTML = /landscape/.test(side || '') ? '<div class="turn">' + inside + '</div>' : inside;
     card.querySelector('.name').textContent = title;
     stage.appendChild(card);
     setLayout(card, columns, size);
@@ -546,9 +565,9 @@ const FIT_SCRIPT = `
   }
 
   // The tune on cards of its own, one column wide, breaking between systems
-  function addBack() {
-    var card = newCard(1, 10, 'back');
-    originals.filter(isScore).forEach(function (score) {
+  function dealTune(scores, side) {
+    var card = newCard(1, 10, side);
+    scores.forEach(function (score) {
       var copy = score.cloneNode(true);
       var label = copy.querySelector('h2');
       var shell = function () {
@@ -563,12 +582,31 @@ const FIT_SCRIPT = `
         part.appendChild(unit);
         if (!heightFits(card) && part.querySelectorAll('.unit').length > 1) {
           part.removeChild(unit);
-          card = newCard(1, 10, 'back');
+          card = newCard(1, 10, side);
           part = shell();
           part.appendChild(unit);
         }
       });
     });
+  }
+
+  // Landscape takes the tune at the largest size that fits one card on its
+  // side, and deals it over more such cards only when even the smallest won't
+  function addBack() {
+    var sizes = Array.prototype.slice.call(document.querySelectorAll('template.wide'))
+      .sort(function (a, b) { return parseFloat(b.getAttribute('data-zoom')) - parseFloat(a.getAttribute('data-zoom')); });
+    var nodesOf = function (template) { return Array.prototype.slice.call(template.content.children); };
+    if (document.body.getAttribute('data-tune') !== 'landscape' || !sizes.length) {
+      dealTune(originals.filter(isScore), 'back');
+      return;
+    }
+    for (var i = 0; i < sizes.length; i++) {
+      var card = newCard(1, 10, 'back landscape');
+      nodesOf(sizes[i]).forEach(function (node) { bodyOf(card).appendChild(node.cloneNode(true)); });
+      if (heightFits(card)) return;
+      card.remove();
+    }
+    dealTune(nodesOf(sizes[sizes.length - 1]), 'back landscape');
   }
 
   function number() {
@@ -699,8 +737,18 @@ export function cardHtml(song, { transpose = 0, visibility = 100, anchorWords = 
   const notation = scores.map(score => `<section class="stanza score">${labelScores ? `<h2>${escape(score.name)}</h2>` : ''}${
     score.bands.map(band => `<div class="unit"><svg class="system" viewBox="0 ${band.top.toFixed(1)} ${score.width.toFixed(1)} ${band.height.toFixed(1)}" preserveAspectRatio="xMidYMin meet"><use href="#${score.id}"/></svg></div>`).join('')
   }</section>`).join('');
+  // The tune drawn across a landscape card, at each size it was drawn at
+  const zooms = [...new Set(scores.flatMap(score => (score.wide || []).map(drawing => drawing.zoom)))];
+  const wideSizes = zooms.map(zoom => `<template class="wide" data-zoom="${zoom}">${scores.map(score => {
+    const drawing = (score.wide || []).find(d => d.zoom === zoom);
+    if (!drawing) return '';
+    return `<section class="stanza score">${scores.length > 1 ? `<h2>${escape(score.name)}</h2>` : ''}${
+      drawing.bands.map(band => `<div class="unit"><svg class="system" viewBox="0 ${band.top.toFixed(1)} ${drawing.width.toFixed(1)} ${band.height.toFixed(1)}" preserveAspectRatio="xMidYMin meet"><use href="#${drawing.id}"/></svg></div>`).join('')
+    }</section>`;
+  }).join('')}</template>`).join('');
+  const allDefs = scores.flatMap(score => [score.defs, ...(score.wide || []).map(drawing => drawing.defs)]);
   const drawings = scores.length
-    ? `<svg class="drawings" aria-hidden="true"><defs>${scores.map(score => score.defs).join('')}</defs></svg>`
+    ? `<svg class="drawings" aria-hidden="true"><defs>${allDefs.join('')}</defs></svg>${wideSizes}`
     : '';
 
   const body = notation + (stanzas.length
@@ -717,7 +765,7 @@ export function cardHtml(song, { transpose = 0, visibility = 100, anchorWords = 
 <title>${escape(title)}${song?.artist ? ` — ${escape(song.artist)}` : ''} · A5 card</title>
 <style>${STYLES}</style>
 </head>
-<body data-columns="auto" data-tune="back">
+<body data-columns="auto" data-tune="${zooms.length ? 'landscape' : 'back'}">
   ${drawings}
   <div class="bar">
     <div class="what"><b>${escape(title)}</b> · A5 card · <span id="fit-note"></span></div>
@@ -726,7 +774,8 @@ export function cardHtml(song, { transpose = 0, visibility = 100, anchorWords = 
     ${scores.length ? '<label><input type="checkbox" id="notation-toggle" checked> Notation</label>' : ''}
     ${scores.length && stanzas.length ? `<label>Tune
       <select id="tune-place">
-        <option value="back">On the back</option>
+        ${zooms.length ? '<option value="landscape" selected>On the back, landscape</option>' : ''}
+        <option value="back">On the back, portrait</option>
         <option value="top">Above the words</option>
       </select>
     </label>` : ''}
@@ -781,7 +830,7 @@ export async function exportCard(song, options = {}) {
     tab.document.close();
   }
 
-  const scores = song?.scores?.length ? await scoresToSvg(song.scores) : [];
+  const scores = song?.scores?.length ? await scoresToSvg(song.scores, { wide: true }) : [];
   const html = cardHtml(song, { ...options, scores });
   const url = URL.createObjectURL(new Blob([html], { type: 'text/html' }));
 
