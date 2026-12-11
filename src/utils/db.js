@@ -217,5 +217,14 @@ export const signIn = async (username, password) => {
 
 export const signOut = () => pb.authStore.clear();
 
+// Remember me: a sign-in lasts a year, and each visit starts the year over,
+// so a browser in use never asks again. Only a sign-in the server rejects is
+// forgotten; being offline or the Pi being down keeps you signed in.
+if (typeof window !== 'undefined' && pb.authStore.isValid) {
+  pb.collection('users').authRefresh().catch(error => {
+    if (error?.status === 401 || error?.status === 403) pb.authStore.clear();
+  });
+}
+
 /** Calls back whenever someone signs in or out, including a token that runs out */
 export const onAuthChange = (callback) => pb.authStore.onChange(() => callback(pb.authStore.isValid));

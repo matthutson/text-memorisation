@@ -4,19 +4,39 @@
 // the card's text width, so the systems break where they will on paper. The
 // drawing is then shown a system at a time, scaled to the card's column.
 
-// A5 less the card's margins, in CSS pixels: 126mm
+// A5 less the card's margins, in CSS pixels: 126mm upright, 188mm on its side
 const CARD_TEXT_WIDTH = 476;
+const LANDSCAPE_TEXT_WIDTH = 710;
 
-// A5 on its side less the same margins: 188mm
-const WIDE_TEXT_WIDTH = 710;
-
-// The sizes a landscape tune is drawn at; the card keeps the largest that fits
-const WIDE_ZOOMS = [0.5, 0.62, 0.75, 0.9, 1.05, 1.25, 1.45];
+// Larger sizes a tune is also drawn at across a card on its side, so a card
+// of its own can take the largest that fits and fill the card
+const WIDE_ZOOMS = [0.65, 0.8, 1.0, 1.25];
 
 // OSMD measures its layout in units of 10 pixels at zoom 1
 const UNIT_PX = 10;
 
+import { scoreXml, transposeMusicXml } from './transposeXml';
+
 let drawingCount = 0;
+
+// A part written as guitar tab: its first clef is a TAB clef
+const isTabPart = (part) => part.querySelector('clef sign')?.textContent.trim().toUpperCase() === 'TAB';
+
+/** Whether the score has a tab part */
+export const hasTab = (xml) => /<sign>\s*TAB\s*<\/sign>/i.test(xml);
+
+/** The score without its tab parts, or as it is when every part is tab */
+export function withoutTab(xml) {
+  const doc = new DOMParser().parseFromString(xml, 'application/xml');
+  const parts = Array.from(doc.querySelectorAll('part'));
+  const tabs = parts.filter(isTabPart);
+  if (!tabs.length || tabs.length === parts.length) return xml;
+  tabs.forEach(part => {
+    doc.querySelector(`score-part[id="${part.getAttribute('id')}"]`)?.remove();
+    part.remove();
+  });
+  return new XMLSerializer().serializeToString(doc);
+}
 
 /**
  * Where each system (one line of music) lies down the drawing, as bands that
@@ -43,7 +63,7 @@ const systemBands = (osmd, height) => {
  * each band as its own window onto the one drawing, so a long score can run
  * over several cards, breaking only between systems.
  */
-export async function scoreToSvg(score, { width = CARD_TEXT_WIDTH, zoom = 0.52 } = {}) {
+export async function scoreToSvg(score, { width = CARD_TEXT_WIDTH, zoom = 0.52, transpose = 0, xml = null } = {}) {
   const { OpenSheetMusicDisplay } = await import('opensheetmusicdisplay');
 
   const host = document.createElement('div');
@@ -66,10 +86,11 @@ export async function scoreToSvg(score, { width = CARD_TEXT_WIDTH, zoom = 0.52 }
       drawingParameters: 'compacttight',
       pageFormat: 'Endless'
     });
-    if (score.url) {
+    if (!xml && score.url && !transpose) {
       await osmd.load(score.url);
     } else {
-      objectUrl = URL.createObjectURL(new Blob([score.xml], { type: 'application/xml' }));
+      const text = xml ?? transposeMusicXml(await scoreXml(score), transpose);
+      objectUrl = URL.createObjectURL(new Blob([text], { type: 'application/xml' }));
       await osmd.load(objectUrl);
     }
     osmd.zoom = 1;
@@ -96,24 +117,37 @@ export async function scoreToSvg(score, { width = CARD_TEXT_WIDTH, zoom = 0.52 }
 }
 
 /**
- * Every score that can be drawn, as { name, id, width, defs, bands }. With
- * `wide`, each also carries `wide`: the score drawn across a landscape card at
- * each of several sizes, as [{ zoom, id, width, defs, bands }].
+ * Every score that can be drawn, as { name, hasTab, variants }, where
+ * variants holds a drawing ({ id, width, defs, bands }) for each way the card
+ * can show it: 'portrait-tab', 'portrait-notab', 'landscape-tab' and
+ * 'landscape-notab'. A score without tab shares one drawing between the two.
  */
-export async function scoresToSvg(scores = [], { wide = false } = {}) {
+export async function scoresToSvg(scores = [], { transpose = 0 } = {}) {
   const drawn = [];
   for (const score of scores) {
-    const drawing = await scoreToSvg(score);
-    if (!drawing) continue;
-    const entry = { name: score.name, ...drawing };
-    if (wide) {
-      entry.wide = [];
-      for (const zoom of WIDE_ZOOMS) {
-        const big = await scoreToSvg(score, { width: WIDE_TEXT_WIDTH, zoom });
-        if (big) entry.wide.push({ zoom, ...big });
-      }
+    let xml;
+    try {
+      xml = transposeMusicXml(await scoreXml(score), transpose);
+    } catch (error) {
+      console.warn(`[scoreSvg] Could not read "${score.name}":`, error);
+      continue;
     }
-    drawn.push(entry);
+    const tab = hasTab(xml);
+    const plain = tab ? withoutTab(xml) : xml;
+    const variants = {};
+    for (const [orientation, width] of [['portrait', CARD_TEXT_WIDTH], ['landscape', LANDSCAPE_TEXT_WIDTH]]) {
+      const full = await scoreToSvg(score, { width, xml });
+      if (!full) continue;
+      variants[`${orientation}-tab`] = full;
+      variants[`${orientation}-notab`] = tab ? (await scoreToSvg(score, { width, xml: plain })) || full : full;
+    }
+    for (const zoom of WIDE_ZOOMS) {
+      const full = await scoreToSvg(score, { width: LANDSCAPE_TEXT_WIDTH, zoom, xml });
+      if (!full) continue;
+      variants[`wide-${zoom}-tab`] = full;
+      variants[`wide-${zoom}-notab`] = tab ? (await scoreToSvg(score, { width: LANDSCAPE_TEXT_WIDTH, zoom, xml: plain })) || full : full;
+    }
+    if (Object.keys(variants).length) drawn.push({ name: score.name, hasTab: tab, variants });
   }
   return drawn;
 }

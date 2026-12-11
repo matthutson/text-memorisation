@@ -110,7 +110,7 @@ const linesOf = (content) => {
  * Each line is { kind: 'chords' | 'words', text }.
  */
 export function songToStanzas(content, transpose = 0, { visibility = 100, anchorWords = 0 } = {}) {
-  const useFlats = prefersFlats(content);
+  const useFlats = prefersFlats(content, transpose);
   const stanzas = [];
   let current = null;
 
@@ -246,13 +246,12 @@ const renderStanza = ({ label, lines }) => {
 };
 
 const STYLES = `
-  @page { size: A5 portrait; margin: 0; }
   :root {
-    /* Black and white only: emphasis comes from weight, never colour */
+    /* Everything on the card is pure black on white: a printer mixes any
+       grey from its colour inks, and as they run low the grey turns red */
     --ink: #000;
     --soft: #000;
     --rule: #000;
-    --accent: #000;
     --paper: #fff;
     --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, "Liberation Mono", monospace;
     --serif: "Iowan Old Style", "Palatino Linotype", Palatino, Charter, Georgia, serif;
@@ -319,15 +318,16 @@ const STYLES = `
     flex: none;
     margin-top: 1mm;
     padding: 1.2mm 2.4mm;
-    border: 0.6pt solid var(--accent); border-radius: 1.6mm;
-    color: var(--accent);
+    border: 0.6pt solid var(--ink); border-radius: 1.6mm;
+    color: var(--ink);
     font-size: 7.5pt; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase;
     white-space: nowrap;
   }
   .facts { display: flex; flex-wrap: wrap; gap: 1.2mm 5mm; margin-top: 2.6mm; font-size: 7.5pt; color: var(--soft); }
   .facts dt { display: inline; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; margin-right: 1.6mm; }
   .facts dd { display: inline; margin: 0; font-family: var(--mono); color: var(--ink); }
-  .facts dd.chordset { font-weight: 700; }
+  .facts dd.chordset { color: var(--ink); font-weight: 600; }
+  .facts div { white-space: nowrap; }
 
   /* The crib: each section's chords, and how each verse starts */
   .crib { display: flex; gap: 6mm; margin-top: 2.6mm; font-size: 7.5pt; line-height: 1.35; }
@@ -340,7 +340,6 @@ const STYLES = `
   .crib td { font-family: var(--mono); font-weight: 700; padding: 0; }
   .crib ol { margin: 0; padding-left: 4.5mm; }
   .no-chords .crib .chart { display: none; }
-  .facts div { white-space: nowrap; }
 
   .body {
     flex: 1; min-height: 0;
@@ -351,12 +350,12 @@ const STYLES = `
     column-fill: auto;
     overflow: hidden;
   }
-  .card.cols-2 .body { column-count: 2; column-rule: 0.4pt solid var(--rule); }
+  .card.cols-2 .body { column-count: 2; column-rule: 0.4pt dotted var(--rule); }
 
   .stanza { margin: 0 0 0.6em; break-inside: avoid; }
   .stanza:last-child { margin-bottom: 0; }
   /* A short rule between one verse or chorus and the next */
-  .stanza + .stanza::before {
+  .stanza:not(.score) + .stanza:not(.score)::before {
     content: ""; display: block; width: 14mm;
     margin: 0 0 0.6em; border-top: 0.5pt solid var(--ink);
   }
@@ -371,18 +370,22 @@ const STYLES = `
   .unit { break-inside: avoid; }
   .ln { white-space: pre; }
   .ln span { display: inline-block; }
-  .ln.chords { color: var(--accent); font-weight: 700; line-height: 1.05; padding-top: 0.15em; }
+  .ln.chords { color: var(--ink); font-weight: 700; line-height: 1.05; padding-top: 0.15em; }
   .ln.words { font-weight: 400; }
   .ln.words.first { font-weight: 700; }
   .facts dd.hiding { font-family: var(--sans); }
   .no-chords .ln.chords { display: none; }
 
-  /* Notation: the score's systems, as wide as the column */
+  /* Notation: after the words, across the whole card even when the words
+     run in two columns */
+  .score { column-span: all; }
+  .stanza + .score { margin-top: 1.1em; }
   .score .system { display: block; width: 100%; height: auto; }
   .drawings { position: absolute; width: 0; height: 0; overflow: hidden; }
   .no-notation .score { display: none; }
+  body[data-orientation="landscape"] .card { width: 210mm; height: 148mm; }
   .no-chords .facts .chordline { display: none; }
-  .all-shown .facts .hidingline { display: none; }
+  body:not(.all-shown) .when-hiding + .when-shown, .all-shown .when-hiding { display: none; }
 
   footer {
     flex: none;
@@ -396,14 +399,14 @@ const STYLES = `
   header.more .name { font-family: var(--serif); font-size: 11pt; font-weight: 600; }
   header.more .of { font-size: 7pt; color: var(--soft); letter-spacing: 0.08em; text-transform: uppercase; }
 
-  /* The tune on its side: on screen the card lies landscape; in print it
-     stays an A5 page and its contents turn a quarter, top to the left */
-  .card.landscape { width: 210mm; height: 148mm; padding: 0; }
-  .card.landscape .turn {
-    width: 100%; height: 100%;
-    padding: 9mm 11mm 7mm;
-    display: flex; flex-direction: column;
-  }
+  /* The tune on a card of its own. A back card may lie the other way to the
+     page: on screen it shows its own shape; in print it fills the page and
+     its contents turn a quarter, top to the left */
+  .card.has-turn { padding: 0; }
+  .card .turn { width: 100%; height: 100%; padding: 11mm 11mm 9mm; display: flex; flex-direction: column; }
+  body .card.back.shape-portrait { width: 148mm; height: 210mm; }
+  body .card.back.shape-landscape { width: 210mm; height: 148mm; }
+  body .card.back.shape-landscape .turn { padding: 9mm 11mm 7mm; }
 
   .empty { color: var(--soft); font-family: var(--sans); font-style: italic; }
 
@@ -413,13 +416,17 @@ const STYLES = `
     .stage { display: block; padding: 0; }
     /* A hair under A5, so rounding never pushes a blank page out */
     .card { box-shadow: none; height: 209.5mm; page-break-after: always; break-after: page; }
+    body[data-orientation="landscape"] .card { height: 147.5mm; }
     .card:last-child { page-break-after: auto; break-after: auto; }
-    .card.landscape { width: 148mm; height: 209.5mm; }
-    .card.landscape .turn {
-      position: absolute; top: 0; left: 0;
-      width: 209.5mm; height: 148mm;
-      transform-origin: top left;
-      transform: translateY(209.5mm) rotate(-90deg);
+    body[data-orientation="portrait"] .card.back.turned { width: 148mm; height: 209.5mm; }
+    body[data-orientation="portrait"] .card.back.turned .turn {
+      position: absolute; top: 0; left: 0; width: 209.5mm; height: 148mm;
+      transform-origin: top left; transform: translateY(209.5mm) rotate(-90deg);
+    }
+    body[data-orientation="landscape"] .card.back.turned { width: 210mm; height: 147.5mm; }
+    body[data-orientation="landscape"] .card.back.turned .turn {
+      position: absolute; top: 0; left: 0; width: 147.5mm; height: 210mm;
+      transform-origin: top left; transform: translateY(147.5mm) rotate(-90deg);
     }
   }
 `;
@@ -465,28 +472,13 @@ const FIT_SCRIPT = `
     bodyOf(card).style.setProperty('--size', size + 'pt');
   }
 
-  function isScore(node) { return node.classList && node.classList.contains('score'); }
-
-  // The tune goes on a card of its own after the words, so printed on both
-  // sides it lands on the back. A song that is only a tune keeps it in front.
-  function tuneOnBack() {
-    var place = document.body.getAttribute('data-tune');
-    return (place === 'back' || place === 'landscape') &&
-      !document.body.classList.contains('no-notation') &&
-      originals.some(isScore) && originals.some(function (node) { return !isScore(node); });
-  }
-
-  // Back to one card holding the whole song, or its words when the tune is
-  // going on the back
+  // Back to one card holding the whole song
   function reset() {
     var cards = stage.querySelectorAll('.card');
     for (var i = 1; i < cards.length; i++) cards[i].remove();
     var body = bodyOf(first);
     body.innerHTML = '';
-    var back = tuneOnBack();
-    originals.forEach(function (node) {
-      if (!(back && isScore(node))) body.appendChild(node.cloneNode(true));
-    });
+    originals.forEach(function (node) { body.appendChild(node.cloneNode(true)); });
   }
 
   function largestOnOne(columns, from, to) {
@@ -509,11 +501,10 @@ const FIT_SCRIPT = `
 
   function newCard(columns, size, side) {
     var card = document.createElement('article');
-    card.className = 'card' + (side ? ' ' + side : '');
+    card.className = 'card' + (side ? ' ' + side + ' has-turn' : '');
     var inside = '<header class="more"><span class="name"></span><span class="of"></span></header>' +
       '<main class="body"></main>' + first.querySelector('footer').outerHTML;
-    // A landscape card turns its contents a quarter on the printed page
-    card.innerHTML = /landscape/.test(side || '') ? '<div class="turn">' + inside + '</div>' : inside;
+    card.innerHTML = side ? '<div class="turn">' + inside + '</div>' : inside;
     card.querySelector('.name').textContent = title;
     stage.appendChild(card);
     setLayout(card, columns, size);
@@ -544,7 +535,7 @@ const FIT_SCRIPT = `
       var label = stanza.querySelector('h2');
       var shell = function () {
         var part = document.createElement('section');
-        part.className = 'stanza';
+        part.className = stanza.className;
         if (label) part.appendChild(label.cloneNode(true));
         bodyOf(card).appendChild(part);
         return part;
@@ -561,10 +552,22 @@ const FIT_SCRIPT = `
       });
     });
 
-    return stage.querySelectorAll('.card').length;
+    return number();
   }
 
-  // The tune on cards of its own, one column wide, breaking between systems
+  function number() {
+    var cards = stage.querySelectorAll('.card');
+    for (var i = 0; i < cards.length; i++) {
+      var count = cards[i].querySelector('footer .count');
+      if (count) count.textContent = cards.length > 1 ? 'Card ' + (i + 1) + ' of ' + cards.length : '';
+      var of = cards[i].querySelector('header.more .of');
+      if (of) of.textContent = (cards[i].classList.contains('back') ? 'Tune · ' : '') + (i + 1) + ' / ' + cards.length;
+    }
+    return cards.length;
+  }
+
+  // The tune on cards of its own after the words, so printed on both sides
+  // it lands on the back, breaking between systems where it must
   function dealTune(scores, side) {
     var card = newCard(1, 10, side);
     scores.forEach(function (score) {
@@ -572,7 +575,7 @@ const FIT_SCRIPT = `
       var label = copy.querySelector('h2');
       var shell = function () {
         var part = document.createElement('section');
-        part.className = 'stanza score';
+        part.className = copy.className;
         if (label) part.appendChild(label.cloneNode(true));
         bodyOf(card).appendChild(part);
         return part;
@@ -590,38 +593,54 @@ const FIT_SCRIPT = `
     });
   }
 
-  // Landscape takes the tune at the largest size that fits one card on its
-  // side, and deals it over more such cards only when even the smallest won't
-  function addBack() {
-    var sizes = Array.prototype.slice.call(document.querySelectorAll('template.wide'))
-      .sort(function (a, b) { return parseFloat(b.getAttribute('data-zoom')) - parseFloat(a.getAttribute('data-zoom')); });
-    var nodesOf = function (template) { return Array.prototype.slice.call(template.content.children); };
-    if (document.body.getAttribute('data-tune') !== 'landscape' || !sizes.length) {
-      dealTune(originals.filter(isScore), 'back');
-      return;
-    }
-    for (var i = 0; i < sizes.length; i++) {
-      var card = newCard(1, 10, 'back landscape');
-      nodesOf(sizes[i]).forEach(function (node) { bodyOf(card).appendChild(node.cloneNode(true)); });
+  // shape is 'portrait' or 'landscape'. A landscape back takes the tune at
+  // the largest size drawn that fits one card, so it fills the card.
+  function addBack(shape, orientation, tab) {
+    var side = 'back shape-' + shape + (shape !== orientation ? ' turned' : '');
+    var drawn = function (variant) {
+      return originals.filter(function (node) { return isScore(node) && node.getAttribute('data-variant') === variant; });
+    };
+    if (shape === 'portrait') { dealTune(drawn('portrait' + tab), side); return; }
+    // Every size the tune was drawn at across a card on its side, largest first
+    var sizes = {};
+    originals.forEach(function (node) {
+      var variant = isScore(node) && node.getAttribute('data-variant');
+      if (!variant) return;
+      var zoom = variant === 'landscape' + tab ? 0.52
+        : (variant.indexOf('wide-') === 0 && variant.slice(-tab.length) === tab ? parseFloat(variant.slice(5)) : 0);
+      if (zoom) sizes[zoom] = true;
+    });
+    var zooms = Object.keys(sizes).map(Number).sort(function (a, b) { return b - a; });
+    var nameOf = function (zoom) { return zoom === 0.52 ? 'landscape' + tab : 'wide-' + zoom + tab; };
+    for (var i = 0; i < zooms.length; i++) {
+      var card = newCard(1, 10, side);
+      drawn(nameOf(zooms[i])).forEach(function (node) { bodyOf(card).appendChild(node.cloneNode(true)); });
       if (heightFits(card)) return;
       card.remove();
     }
-    dealTune(nodesOf(sizes[sizes.length - 1]), 'back landscape');
+    dealTune(drawn(nameOf(zooms[zooms.length - 1] || 0.52)), side);
   }
 
-  function number() {
-    var cards = stage.querySelectorAll('.card');
-    for (var i = 0; i < cards.length; i++) {
-      var count = cards[i].querySelector('footer .count');
-      if (count) count.textContent = cards.length > 1 ? 'Card ' + (i + 1) + ' of ' + cards.length + ' · ' : '';
-      var of = cards[i].querySelector('header.more .of');
-      if (of) of.textContent = (cards[i].classList.contains('back') ? 'Tune · ' : '') + (i + 1) + ' / ' + cards.length;
-    }
-    return cards.length;
+  function isScore(node) { return node.classList && node.classList.contains('score'); }
+
+  // One card again, holding the words without the notation
+  function wordsOnly() {
+    reset();
+    Array.prototype.slice.call(bodyOf(first).querySelectorAll(':scope > .score'))
+      .forEach(function (score) { score.remove(); });
   }
 
   function fit() {
     reset();
+    // The words alone decide the type and the columns; the notation follows
+    // them across the full width of the card, on the cards it needs
+    var orientation = document.body.getAttribute('data-orientation') || 'portrait';
+    var tabToggle = document.getElementById('tab-toggle');
+    var variant = orientation + (tabToggle && !tabToggle.checked ? '-notab' : '-tab');
+    document.getElementById('page-size').textContent = '@page { size: A5 ' + orientation + '; margin: 0; }';
+    var scores = Array.prototype.slice.call(bodyOf(first).querySelectorAll(':scope > .score'));
+    scores.forEach(function (score) { score.remove(); });
+    scores = scores.filter(function (score) { return score.getAttribute('data-variant') === variant; });
     var mode = document.body.getAttribute('data-columns') || 'auto';
     var one = mode === '2' ? 0 : largestOnOne(1, 12, 7.5);
     var two = mode === '1' ? 0 : largestOnOne(2, 10, 6.5);
@@ -636,7 +655,8 @@ const FIT_SCRIPT = `
       setLayout(first, 2, two);
     } else {
       // Not one card's worth: more cards, at type every line fits across
-      columns = mode === '2' ? 2 : 1;
+      // A card on its side is wide enough that two columns read best
+      columns = mode === '2' || (mode === 'auto' && orientation === 'landscape') ? 2 : 1;
       size = largestAcross(columns, 7);
       if (!size && columns === 2) {
         // Lines this long would be cut by two columns: use one instead
@@ -645,10 +665,30 @@ const FIT_SCRIPT = `
         size = largestAcross(1, 7);
       }
       if (!size) size = largestAcross(1, 5) || 5;
-      cards = paginate(columns, size);
+      // On its side a card holds few lines, so the words take as few cards
+      // as type of 7 pt allows, at the largest size that keeps to that many
+      if (orientation === 'landscape' && size > 7) {
+        var fewest = paginate(columns, 7);
+        for (var tried = size; tried > 7; tried -= 0.25) {
+          wordsOnly();
+          if (paginate(columns, tried) <= fewest) break;
+        }
+        size = Math.max(7, tried);
+        wordsOnly();
+      }
+      cards = 0;
     }
-
-    if (tuneOnBack()) addBack();
+    // The tune after the words, or on cards of its own for the back
+    var tune = document.body.getAttribute('data-tune') || 'after';
+    var hasWords = originals.some(function (node) { return !isScore(node); });
+    var onBack = tune !== 'after' && scores.length && hasWords &&
+      !document.body.classList.contains('no-notation');
+    if (scores.length && !onBack) {
+      scores.forEach(function (score) { bodyOf(first).appendChild(score); });
+      cards = 0;
+    }
+    if (!cards) paginate(columns, size);
+    if (onBack) addBack(tune === 'back-landscape' ? 'landscape' : 'portrait', orientation, variant.slice(orientation.length));
     cards = number();
 
     var note = document.getElementById('fit-note');
@@ -674,6 +714,12 @@ const FIT_SCRIPT = `
     document.body.setAttribute('data-tune', event.target.value);
     fit();
   });
+  document.getElementById('orientation').addEventListener('change', function (event) {
+    document.body.setAttribute('data-orientation', event.target.value);
+    fit();
+  });
+  var tabToggle = document.getElementById('tab-toggle');
+  if (tabToggle) tabToggle.addEventListener('change', fit);
   var notationToggle = document.getElementById('notation-toggle');
   if (notationToggle) notationToggle.addEventListener('change', function (event) {
     document.body.classList.toggle('no-notation', !event.target.checked);
@@ -719,9 +765,12 @@ export function cardHtml(song, { transpose = 0, visibility = 100, anchorWords = 
   const facts = [];
   // The chart names the chords already; the plain list is for songs without sections
   if (hasChords && !chart.length) facts.push(`<div class="chordline"><dt>Chords</dt><dd class="chordset">${chords.map(escape).join('  ')}</dd></div>`);
-  if (isHiding) {
+  // How much of the words shows, always: all of them when none are hidden,
+  // or when the preview's Hide text is off
+  if (stanzas.length) {
     const kept = keep ? ` · first ${keep} word${keep === 1 ? '' : 's'} kept` : '';
-    facts.push(`<div class="hidingline"><dt>Shown</dt><dd class="hiding">${shown}% of letters${kept}</dd></div>`);
+    const hidden = isHiding ? `<span class="when-hiding">${shown}% of letters</span>` : '';
+    facts.push(`<div class="hidingline"><dt>Shown</dt><dd class="hiding">${hidden}<span class="when-shown">All letters</span>${kept}</dd></div>`);
   }
   if (song?.strummingPattern) facts.push(`<div><dt>Strum</dt><dd>${escape(song.strummingPattern)}</dd></div>`);
 
@@ -729,33 +778,33 @@ export function cardHtml(song, { transpose = 0, visibility = 100, anchorWords = 
     ? `<div class="key" title="Shifted from the written key">${escape(formatSteps(transpose))} semitone${Math.abs(transpose) === 1 ? '' : 's'}</div>`
     : '';
 
-  // Each score sits at the head of the card, before the words, labelled when
+  // Each score follows the words, labelled when
   // there is more than one or the song has words to tell it from
   const labelScores = scores.length > 1 || stanzas.length > 0;
   // Each system is a window onto the score's one drawing, so the card can
   // break a long score between systems as it breaks words between lines
-  const notation = scores.map(score => `<section class="stanza score">${labelScores ? `<h2>${escape(score.name)}</h2>` : ''}${
-    score.bands.map(band => `<div class="unit"><svg class="system" viewBox="0 ${band.top.toFixed(1)} ${score.width.toFixed(1)} ${band.height.toFixed(1)}" preserveAspectRatio="xMidYMin meet"><use href="#${score.id}"/></svg></div>`).join('')
-  }</section>`).join('');
-  // The tune drawn across a landscape card, at each size it was drawn at
-  const zooms = [...new Set(scores.flatMap(score => (score.wide || []).map(drawing => drawing.zoom)))];
-  const wideSizes = zooms.map(zoom => `<template class="wide" data-zoom="${zoom}">${scores.map(score => {
-    const drawing = (score.wide || []).find(d => d.zoom === zoom);
-    if (!drawing) return '';
-    return `<section class="stanza score">${scores.length > 1 ? `<h2>${escape(score.name)}</h2>` : ''}${
+  // A score named after the song says nothing its heading should repeat
+  const label = (score) => {
+    const plain = (value) => String(value || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+    return plain(score.name) === plain(song?.title) || score.name === 'Score' ? 'Notation' : score.name;
+  };
+  // Each score comes drawn for both ways up, with and without its tab; the
+  // card shows the one its controls ask for
+  const notation = scores.map(score => Object.entries(score.variants).map(([variant, drawing]) =>
+    `<section class="stanza score" data-variant="${variant}">${labelScores ? `<h2>${escape(label(score))}</h2>` : ''}${
       drawing.bands.map(band => `<div class="unit"><svg class="system" viewBox="0 ${band.top.toFixed(1)} ${drawing.width.toFixed(1)} ${band.height.toFixed(1)}" preserveAspectRatio="xMidYMin meet"><use href="#${drawing.id}"/></svg></div>`).join('')
-    }</section>`;
-  }).join('')}</template>`).join('');
-  const allDefs = scores.flatMap(score => [score.defs, ...(score.wide || []).map(drawing => drawing.defs)]);
+    }</section>`).join('')).join('');
+  const defs = new Map();
+  scores.forEach(score => Object.values(score.variants).forEach(drawing => defs.set(drawing.id, drawing.defs)));
   const drawings = scores.length
-    ? `<svg class="drawings" aria-hidden="true"><defs>${allDefs.join('')}</defs></svg>${wideSizes}`
+    ? `<svg class="drawings" aria-hidden="true"><defs>${[...defs.values()].join('')}</defs></svg>`
     : '';
+  const anyTab = scores.some(score => score.hasTab);
 
-  const body = notation + (stanzas.length
+  const body = (stanzas.length
     ? stanzas.map(renderStanza).join('')
-    : (scores.length ? '' : '<p class="empty">This song has no words yet.</p>'));
+    : (scores.length ? '' : '<p class="empty">This song has no words yet.</p>')) + notation;
 
-  const printed = new Date().toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
 
   return `<!DOCTYPE html>
 <html lang="en">
@@ -764,21 +813,29 @@ export function cardHtml(song, { transpose = 0, visibility = 100, anchorWords = 
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escape(title)}${song?.artist ? ` — ${escape(song.artist)}` : ''} · A5 card</title>
 <style>${STYLES}</style>
+<style id="page-size">@page { size: A5 portrait; margin: 0; }</style>
 </head>
-<body data-columns="auto" data-tune="${zooms.length ? 'landscape' : 'back'}">
+<body data-columns="auto" data-orientation="portrait" data-tune="after">
   ${drawings}
   <div class="bar">
     <div class="what"><b>${escape(title)}</b> · A5 card · <span id="fit-note"></span></div>
     ${hasChords ? '<label><input type="checkbox" id="chords-toggle" checked> Chords</label>' : '<input type="checkbox" id="chords-toggle" checked hidden>'}
     ${isHiding ? `<label><input type="checkbox" id="hiding-toggle" checked> Hide text (${shown}%)</label>` : ''}
     ${scores.length ? '<label><input type="checkbox" id="notation-toggle" checked> Notation</label>' : ''}
+    ${anyTab ? '<label><input type="checkbox" id="tab-toggle" checked> Tab</label>' : ''}
     ${scores.length && stanzas.length ? `<label>Tune
       <select id="tune-place">
-        ${zooms.length ? '<option value="landscape" selected>On the back, landscape</option>' : ''}
-        <option value="back">On the back, portrait</option>
-        <option value="top">Above the words</option>
+        <option value="after">After the words</option>
+        <option value="back-portrait">On the back, portrait</option>
+        <option value="back-landscape">On the back, landscape</option>
       </select>
     </label>` : ''}
+    <label>Card
+      <select id="orientation">
+        <option value="portrait">Portrait</option>
+        <option value="landscape">Landscape</option>
+      </select>
+    </label>
     <label>Layout
       <select id="columns">
         <option value="auto">Best fit</option>
@@ -788,7 +845,7 @@ export function cardHtml(song, { transpose = 0, visibility = 100, anchorWords = 
     </label>
     <button class="primary" id="print">Print or save PDF</button>
   </div>
-  <p class="tip">In the print dialog choose paper size A5 and scale 100% (or “Actual size”), with headers and footers off.${scores.length && stanzas.length ? ' For the tune on the back, print on both sides, flipping on the long edge.' : ''}</p>
+  <p class="tip">In the print dialog choose paper size A5 and scale 100% (or “Actual size”), with headers and footers off.${scores.length && stanzas.length ? ' With the tune on the back, print on both sides, flipping on the long edge.' : ''}</p>
   <div class="stage">
     <article class="card">
       <header>
@@ -803,7 +860,7 @@ export function cardHtml(song, { transpose = 0, visibility = 100, anchorWords = 
         ${crib}
       </header>
       <main class="body">${body}</main>
-      <footer><span>${escape(title)}${song?.artist ? ` · ${escape(song.artist)}` : ''}</span><span><span class="count"></span>${escape(printed)}</span></footer>
+      <footer><span>${escape(title)}${song?.artist ? ` · ${escape(song.artist)}` : ''}</span><span class="count"></span></footer>
     </article>
   </div>
 <script>${FIT_SCRIPT}</script>
@@ -830,7 +887,7 @@ export async function exportCard(song, options = {}) {
     tab.document.close();
   }
 
-  const scores = song?.scores?.length ? await scoresToSvg(song.scores, { wide: true }) : [];
+  const scores = song?.scores?.length ? await scoresToSvg(song.scores, { transpose: options.scoreTranspose || 0 }) : [];
   const html = cardHtml(song, { ...options, scores });
   const url = URL.createObjectURL(new Blob([html], { type: 'text/html' }));
 

@@ -20,6 +20,7 @@
     "@firstcoders/waveform-element": "^1.0.0-beta.2",
     "@radix-ui/themes": "^3.3.0",
     "@supabase/supabase-js": "^2.83.0",
+    "jszip": "^3.10.1",
     "lit": "^3.3.1",
     "opensheetmusicdisplay": "^1.9.2",
     "osmd-audio-player": "^0.7.0",

@@ -39,7 +39,9 @@ const glyphs = {
   trash: <path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" />,
   sliders: <><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0" /><circle cx="16" cy="6" r="2" /><circle cx="10" cy="12" r="2" /><circle cx="18" cy="18" r="2" /></>,
   flat: <><path d="M9 3v14" /><path d="M9 10c3-2 5-1 5 1s-2 4-5 6" /></>,
-  sharp: <><path d="M9 3v16M15 5v16M6 9l12-2M6 15l12-2" /></>
+  sharp: <><path d="M9 3v16M15 5v16M6 9l12-2M6 15l12-2" /></>,
+  chevronDown: <path d="M6 9l6 6 6-6" />,
+  chevronUp: <path d="M6 15l6-6 6 6" />
 };
 
 const Glyph = ({ name, size = 16 }) => (
@@ -99,6 +101,15 @@ export default function SongPlayer({
   const [zoom, setZoom] = useState(() => numberOr(saved.zoom, 1, { min: 1, max: 32 }));
   const [dragging, setDragging] = useState(null);
   const [height] = useState(waveformHeight);
+  // Folded down to one row of transport, to give the words the screen; the
+  // choice holds for every song, since it is about reading, not the song
+  const [isCollapsed, setIsCollapsed] = useState(() => localStorage.getItem('player_collapsed') === '1');
+  const toggleCollapsed = () => {
+    const next = !isCollapsed;
+    setIsCollapsed(next);
+    localStorage.setItem('player_collapsed', next ? '1' : '0');
+    track('player.collapse', next ? 'collapse' : 'expand');
+  };
 
   const engineRef = useRef(null);
   const canvasRef = useRef(null);
@@ -303,7 +314,7 @@ export default function SongPlayer({
   useEffect(() => {
     drawRef.current = draw;
     draw();
-  }, [draw, displayTime]);
+  }, [draw, displayTime, isCollapsed]);
 
   useEffect(() => {
     const onResize = () => drawRef.current();
@@ -532,7 +543,7 @@ export default function SongPlayer({
         onPointerMove={handlePointerMove}
         onPointerUp={() => setDragging(null)}
         onPointerCancel={() => setDragging(null)}
-        style={{ position: 'relative', height, cursor: 'pointer', background: colors.deck, touchAction: 'none' }}
+        style={{ position: 'relative', height, cursor: 'pointer', background: colors.deck, touchAction: 'none', display: isCollapsed ? 'none' : 'block' }}
       >
         <canvas ref={canvasRef} style={{ width: '100%', height: '100%', display: 'block' }} />
 
@@ -591,7 +602,7 @@ export default function SongPlayer({
       </div>
 
       {/* Transport, with the play control given the most weight */}
-      <div className="player-transport" style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 12px 4px' }}>
+      <div className="player-transport" style={{ display: 'flex', alignItems: 'center', gap: 10, padding: isCollapsed ? '5px 12px' : '8px 12px 4px' }}>
         <span ref={elapsedLabelRef} style={{ fontSize: 13, fontWeight: 600, fontVariantNumeric: 'tabular-nums', color: colors.dim, minWidth: 56 }}>
           {formatTime(displayTime)}
         </span>
@@ -624,10 +635,19 @@ export default function SongPlayer({
         <span ref={remainingLabelRef} style={{ fontSize: 13, fontVariantNumeric: 'tabular-nums', color: colors.dim, minWidth: 56, textAlign: 'right' }}>
           {formatTime(duration ? duration - displayTime : 0, { signed: true })}
         </span>
+        <button
+          style={button(false, { height: 30, minWidth: 30, padding: '0 6px' })}
+          onClick={toggleCollapsed}
+          title={isCollapsed ? 'Show the full player' : 'Fold the player away to read'}
+          aria-label={isCollapsed ? 'Show the full player' : 'Fold the player away'}
+          aria-expanded={!isCollapsed}
+        >
+          <Glyph name={isCollapsed ? 'chevronUp' : 'chevronDown'} size={18} />
+        </button>
       </div>
 
       {/* Sections */}
-      <div className="player-sections" style={{ display: 'flex', alignItems: 'flex-end', gap: 14, flexWrap: 'wrap', padding: '4px 12px 10px' }}>
+      <div className="player-sections" style={{ display: isCollapsed ? 'none' : 'flex', alignItems: 'flex-end', gap: 14, flexWrap: 'wrap', padding: '4px 12px 10px' }}>
         <Section caption="Loop">
           <button style={button(loopA !== null)} onClick={setA} title="Set the loop start at the playhead">A</button>
           <button style={button(loopB !== null)} onClick={setB} title="Set the loop end at the playhead">B</button>
@@ -736,6 +756,8 @@ export default function SongPlayer({
           .player-sections button { height: 28px !important; min-width: 30px !important; padding: 0 6px !important; }
           .player-transport button { height: 32px !important; }
           .player-transport button[data-play] { height: 38px !important; min-width: 62px !important; }
+          .player-transport > span { min-width: 0 !important; font-size: 11px !important; }
+          .player-transport button:not([data-play]) { min-width: 30px !important; padding: 0 5px !important; }
         }
       `}</style>
     </div>

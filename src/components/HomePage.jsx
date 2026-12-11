@@ -383,6 +383,7 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
     const anchorWords = Number.isFinite(Number(settings.anchorWords)) ? Number(settings.anchorWords) : 2;
     exportCard(song, {
       transpose: Math.max(-11, Math.min(11, Math.round(transpose))),
+      scoreTranspose: Math.max(-11, Math.min(11, Math.round(Number(settings.scoreTranspose) || 0))),
       visibility,
       anchorWords
     });
@@ -600,7 +601,7 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
           </IconButton>
 
           <Heading size="4" style={{ letterSpacing: '-0.01em', whiteSpace: 'nowrap' }}>
-            The Repetoire
+            The Repertoire
           </Heading>
 
           <Box style={{ flex: 1, minWidth: 0, maxWidth: 420 }}>
