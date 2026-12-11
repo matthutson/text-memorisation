@@ -270,7 +270,7 @@ const STYLES = `
   .facts { display: flex; flex-wrap: wrap; gap: 1.2mm 5mm; margin-top: 2.6mm; font-size: 7.5pt; color: var(--soft); }
   .facts dt { display: inline; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; margin-right: 1.6mm; }
   .facts dd { display: inline; margin: 0; font-family: var(--mono); color: var(--ink); }
-  .facts dd.chordset { color: var(--accent); font-weight: 600; }
+  .facts dd.chordset { color: var(--ink); font-weight: 600; }
   .facts div { white-space: nowrap; }
 
   .body {
@@ -298,12 +298,15 @@ const STYLES = `
   .unit { break-inside: avoid; }
   .ln { white-space: pre; }
   .ln span { display: inline-block; }
-  .ln.chords { color: var(--accent); font-weight: 700; line-height: 1.05; padding-top: 0.15em; }
+  .ln.chords { color: var(--ink); font-weight: 700; line-height: 1.05; padding-top: 0.15em; }
   .ln.words { font-weight: 450; }
   .facts dd.hiding { font-family: var(--sans); }
   .no-chords .ln.chords { display: none; }
 
-  /* Notation: the score's systems, as wide as the column */
+  /* Notation: after the words, across the whole card even when the words
+     run in two columns */
+  .score { column-span: all; }
+  .stanza + .score { margin-top: 1.1em; }
   .score .system { display: block; width: 100%; height: auto; }
   .drawings { position: absolute; width: 0; height: 0; overflow: hidden; }
   .no-notation .score { display: none; }
@@ -437,7 +440,7 @@ const FIT_SCRIPT = `
       var label = stanza.querySelector('h2');
       var shell = function () {
         var part = document.createElement('section');
-        part.className = 'stanza';
+        part.className = stanza.className;
         if (label) part.appendChild(label.cloneNode(true));
         bodyOf(card).appendChild(part);
         return part;
@@ -466,6 +469,10 @@ const FIT_SCRIPT = `
 
   function fit() {
     reset();
+    // The words alone decide the type and the columns; the notation follows
+    // them across the full width of the card, on the cards it needs
+    var scores = Array.prototype.slice.call(bodyOf(first).querySelectorAll(':scope > .score'));
+    scores.forEach(function (score) { score.remove(); });
     var mode = document.body.getAttribute('data-columns') || 'auto';
     var one = mode === '2' ? 0 : largestOnOne(1, 12, 7.5);
     var two = mode === '1' ? 0 : largestOnOne(2, 10, 6.5);
@@ -489,7 +496,16 @@ const FIT_SCRIPT = `
         size = largestAcross(1, 7);
       }
       if (!size) size = largestAcross(1, 5) || 5;
-      cards = paginate(columns, size);
+      cards = 0;
+    }
+    if (scores.length) {
+      scores.forEach(function (score) { bodyOf(first).appendChild(score); });
+      cards = 0;
+    }
+    if (!cards) cards = paginate(columns, size);
+    else {
+      var count = first.querySelector('footer .count');
+      if (count) count.textContent = '';
     }
 
     var note = document.getElementById('fit-note');
@@ -556,7 +572,7 @@ export function cardHtml(song, { transpose = 0, visibility = 100, anchorWords = 
     ? `<div class="key" title="Shifted from the written key">${escape(formatSteps(transpose))} semitone${Math.abs(transpose) === 1 ? '' : 's'}</div>`
     : '';
 
-  // Each score sits at the head of the card, before the words, labelled when
+  // Each score follows the words, labelled when
   // there is more than one or the song has words to tell it from
   const labelScores = scores.length > 1 || stanzas.length > 0;
   // Each system is a window onto the score's one drawing, so the card can
@@ -573,9 +589,9 @@ export function cardHtml(song, { transpose = 0, visibility = 100, anchorWords = 
     ? `<svg class="drawings" aria-hidden="true"><defs>${scores.map(score => score.defs).join('')}</defs></svg>`
     : '';
 
-  const body = notation + (stanzas.length
+  const body = (stanzas.length
     ? stanzas.map(renderStanza).join('')
-    : (scores.length ? '' : '<p class="empty">This song has no words yet.</p>'));
+    : (scores.length ? '' : '<p class="empty">This song has no words yet.</p>')) + notation;
 
   const printed = new Date().toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
 
