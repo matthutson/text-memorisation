@@ -449,13 +449,27 @@ const FIT_SCRIPT = `
     bodyOf(card).style.setProperty('--size', size + 'pt');
   }
 
-  // Back to one card holding the whole song
+  function isScore(node) { return node.classList && node.classList.contains('score'); }
+
+  // The tune goes on a card of its own after the words, so printed on both
+  // sides it lands on the back. A song that is only a tune keeps it in front.
+  function tuneOnBack() {
+    return document.body.getAttribute('data-tune') === 'back' &&
+      !document.body.classList.contains('no-notation') &&
+      originals.some(isScore) && originals.some(function (node) { return !isScore(node); });
+  }
+
+  // Back to one card holding the whole song, or its words when the tune is
+  // going on the back
   function reset() {
     var cards = stage.querySelectorAll('.card');
     for (var i = 1; i < cards.length; i++) cards[i].remove();
     var body = bodyOf(first);
     body.innerHTML = '';
-    originals.forEach(function (node) { body.appendChild(node.cloneNode(true)); });
+    var back = tuneOnBack();
+    originals.forEach(function (node) {
+      if (!(back && isScore(node))) body.appendChild(node.cloneNode(true));
+    });
   }
 
   function largestOnOne(columns, from, to) {
@@ -476,9 +490,9 @@ const FIT_SCRIPT = `
     return 0;
   }
 
-  function newCard(columns, size) {
+  function newCard(columns, size, side) {
     var card = document.createElement('article');
-    card.className = 'card';
+    card.className = 'card' + (side ? ' ' + side : '');
     card.innerHTML = '<header class="more"><span class="name"></span><span class="of"></span></header>' +
       '<main class="body"></main>' + first.querySelector('footer').outerHTML;
     card.querySelector('.name').textContent = title;
@@ -528,12 +542,42 @@ const FIT_SCRIPT = `
       });
     });
 
+    return stage.querySelectorAll('.card').length;
+  }
+
+  // The tune on cards of its own, one column wide, breaking between systems
+  function addBack() {
+    var card = newCard(1, 10, 'back');
+    originals.filter(isScore).forEach(function (score) {
+      var copy = score.cloneNode(true);
+      var label = copy.querySelector('h2');
+      var shell = function () {
+        var part = document.createElement('section');
+        part.className = 'stanza score';
+        if (label) part.appendChild(label.cloneNode(true));
+        bodyOf(card).appendChild(part);
+        return part;
+      };
+      var part = shell();
+      Array.prototype.slice.call(copy.querySelectorAll('.unit')).forEach(function (unit) {
+        part.appendChild(unit);
+        if (!heightFits(card) && part.querySelectorAll('.unit').length > 1) {
+          part.removeChild(unit);
+          card = newCard(1, 10, 'back');
+          part = shell();
+          part.appendChild(unit);
+        }
+      });
+    });
+  }
+
+  function number() {
     var cards = stage.querySelectorAll('.card');
     for (var i = 0; i < cards.length; i++) {
       var count = cards[i].querySelector('footer .count');
       if (count) count.textContent = cards.length > 1 ? 'Card ' + (i + 1) + ' of ' + cards.length + ' · ' : '';
       var of = cards[i].querySelector('header.more .of');
-      if (of) of.textContent = (i + 1) + ' / ' + cards.length;
+      if (of) of.textContent = (cards[i].classList.contains('back') ? 'Tune · ' : '') + (i + 1) + ' / ' + cards.length;
     }
     return cards.length;
   }
@@ -566,6 +610,9 @@ const FIT_SCRIPT = `
       cards = paginate(columns, size);
     }
 
+    if (tuneOnBack()) addBack();
+    cards = number();
+
     var note = document.getElementById('fit-note');
     if (note) {
       note.textContent = (cards > 1 ? cards + ' cards, ' : '') +
@@ -582,6 +629,11 @@ const FIT_SCRIPT = `
   });
   document.getElementById('columns').addEventListener('change', function (event) {
     document.body.setAttribute('data-columns', event.target.value);
+    fit();
+  });
+  var tunePlace = document.getElementById('tune-place');
+  if (tunePlace) tunePlace.addEventListener('change', function (event) {
+    document.body.setAttribute('data-tune', event.target.value);
     fit();
   });
   var notationToggle = document.getElementById('notation-toggle');
@@ -665,13 +717,19 @@ export function cardHtml(song, { transpose = 0, visibility = 100, anchorWords = 
 <title>${escape(title)}${song?.artist ? ` — ${escape(song.artist)}` : ''} · A5 card</title>
 <style>${STYLES}</style>
 </head>
-<body data-columns="auto">
+<body data-columns="auto" data-tune="back">
   ${drawings}
   <div class="bar">
     <div class="what"><b>${escape(title)}</b> · A5 card · <span id="fit-note"></span></div>
     ${hasChords ? '<label><input type="checkbox" id="chords-toggle" checked> Chords</label>' : '<input type="checkbox" id="chords-toggle" checked hidden>'}
     ${isHiding ? `<label><input type="checkbox" id="hiding-toggle" checked> Hide text (${shown}%)</label>` : ''}
     ${scores.length ? '<label><input type="checkbox" id="notation-toggle" checked> Notation</label>' : ''}
+    ${scores.length && stanzas.length ? `<label>Tune
+      <select id="tune-place">
+        <option value="back">On the back</option>
+        <option value="top">Above the words</option>
+      </select>
+    </label>` : ''}
     <label>Layout
       <select id="columns">
         <option value="auto">Best fit</option>
@@ -681,7 +739,7 @@ export function cardHtml(song, { transpose = 0, visibility = 100, anchorWords = 
     </label>
     <button class="primary" id="print">Print or save PDF</button>
   </div>
-  <p class="tip">In the print dialog choose paper size A5 and scale 100% (or “Actual size”), with headers and footers off.</p>
+  <p class="tip">In the print dialog choose paper size A5 and scale 100% (or “Actual size”), with headers and footers off.${scores.length && stanzas.length ? ' For the tune on the back, print on both sides, flipping on the long edge.' : ''}</p>
   <div class="stage">
     <article class="card">
       <header>
