@@ -110,7 +110,7 @@ const linesOf = (content) => {
  * Each line is { kind: 'chords' | 'words', text }.
  */
 export function songToStanzas(content, transpose = 0, { visibility = 100, anchorWords = 0 } = {}) {
-  const useFlats = prefersFlats(content);
+  const useFlats = prefersFlats(content, transpose);
   const stanzas = [];
   let current = null;
 

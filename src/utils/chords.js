@@ -79,13 +79,45 @@ export function transposeChordText(text, steps, useFlats, state = { debt: 0 }) {
     .join('');
 }
 
-// Songs written with flats read better transposed into flats, and likewise for
-// sharps, so follow whichever the source text uses.
-export function prefersFlats(text) {
+// Keys whose signatures are written in sharps: major by tonic, then minor.
+// Every other key, C and A minor among them, takes flats, as the chords
+// borrowed into C (Bb, Eb, Ab) are written.
+const SHARP_MAJORS = new Set([7, 2, 9, 4, 11, 6]); // G D A E B F#
+const SHARP_MINORS = new Set([4, 11, 6, 1, 8]); // Em Bm F#m C#m G#m
+
+// The text as lines of words: the editor's HTML loses its markup, and its
+// blocks and breaks become line ends
+const plainLines = (text) => String(text)
+  .replace(/<(br|\/div|\/p|\/li)[^>]*>/gi, '\n')
+  .replace(/<[^>]*>/g, ' ')
+  .replace(/&nbsp;/g, ' ')
+  .split('\n');
+
+// The song's home key, taken as its first chord: { tonic, minor }, or null
+// when it has no chord line
+function homeKey(text) {
+  for (const line of plainLines(text)) {
+    const tokens = line.trim().split(/\s+/).filter(Boolean);
+    if (!tokens.length || !tokens.every(isChord)) continue;
+    const [, , body] = tokens[0].match(WRAPPED);
+    const [, root, quality] = body.split('/')[0].match(CHORD_PART);
+    return { tonic: semitonesOf(root), minor: /^(m(?!aj)|min|mi|-)/.test(quality) };
+  }
+  return null;
+}
+
+// Whether to write the chords in flats. Moved to another key, the chords take
+// that key's spelling (a song taken from E to C gets Bb, not A#); in their
+// own key they follow whichever the text itself uses.
+export function prefersFlats(text, steps = 0) {
+  const home = steps % 12 ? homeKey(text) : null;
+  if (home) {
+    const tonic = (home.tonic + steps % 12 + 12) % 12;
+    return !(home.minor ? SHARP_MINORS : SHARP_MAJORS).has(tonic);
+  }
   let flats = 0;
   let sharps = 0;
-  // The text may be the editor's HTML, so look at the words rather than the markup
-  const words = String(text).replace(/<[^>]*>/g, ' ').replace(/&nbsp;/g, ' ');
+  const words = plainLines(text).join(' ');
   for (const token of words.split(/\s+/)) {
     if (!isChord(token)) continue;
     const [, , body] = token.match(WRAPPED);

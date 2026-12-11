@@ -263,8 +263,8 @@ export default function TextMemorisationApp({ initialText = '', textData, onExit
     return visible;
   };
 
-  // Keep the song's own accidentals: a flat song stays flat when transposed
-  const useFlats = useMemo(() => prefersFlats(text), [text]);
+  // Sharps or flats: the new key's, or the song's own when it is not moved
+  const useFlats = useMemo(() => prefersFlats(text, transpose), [text, transpose]);
 
   const processedText = useMemo(() => {
     if (!text) return [];
