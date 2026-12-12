@@ -12,7 +12,7 @@ import { transposeChordText, prefersFlats, formatSteps } from '../utils/chords';
 import { track } from '../utils/usage';
 import usePracticeSession from '../hooks/usePracticeSession';
 import { exportCard } from '../utils/printCard';
-import { scoreXml, transposeMusicXml } from '../utils/transposeXml';
+import { downloadScore, scoreXml, transposeMusicXml } from '../utils/transposeXml';
 
 export default function TextMemorisationApp({ initialText = '', textData, onExit, onTextDataUpdate, isDarkMode, onToggleDarkMode }) {
   // How this song was left last time it was practised
@@ -2108,6 +2108,19 @@ export default function TextMemorisationApp({ initialText = '', textData, onExit
                                   {isSavingScore ? 'Saving…' : 'Add score'}
                                 </label>
                               </Button>
+                              <Tooltip content={scoreTranspose ? 'Save this score as MusicXML, in the key shown' : 'Save this score as MusicXML'}>
+                                <Button
+                                  size="2"
+                                  variant="outline"
+                                  onClick={() => {
+                                    downloadScore(activeScore, { title: textData?.title, transpose: scoreTranspose })
+                                      .then(() => track('music.score', 'download'))
+                                      .catch(error => alert(`Could not download the score: ${error.message}`));
+                                  }}
+                                >
+                                  Download
+                                </Button>
+                              </Tooltip>
                               <Button size="2" variant="soft" color="red" onClick={handleRemoveMusicXML}>Remove</Button>
                             </Flex>
                           </Flex>

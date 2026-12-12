@@ -179,3 +179,21 @@ export async function scoreXml(score) {
   if (!entry) throw new Error('No score inside this .mxl file');
   return entry.async('string');
 }
+
+/**
+ * Save a score to the device as a .musicxml file, in the key it is shown in.
+ */
+export async function downloadScore(score, { title = '', transpose = 0 } = {}) {
+  const xml = transposeMusicXml(await scoreXml(score), transpose);
+  const base = (title || score.name || 'score').replace(/[\\/:*?"<>|]+/g, '').trim() || 'score';
+  const same = (a, b) => a.toLowerCase().replace(/[^a-z0-9]/g, '') === b.toLowerCase().replace(/[^a-z0-9]/g, '');
+  const extra = score.name && score.name !== 'Score' && title && !same(score.name, title) ? ` - ${score.name}` : '';
+  const blob = new Blob([xml], { type: 'application/vnd.recordare.musicxml+xml' });
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(blob);
+  link.download = `${base}${extra.replace(/[\\/:*?"<>|]+/g, '')}.musicxml`;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+}

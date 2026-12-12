@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { track } from '../utils/usage';
+import { downloadScore } from '../utils/transposeXml';
 import {
   Badge,
   Box,
@@ -559,6 +560,11 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
         <DropdownMenu.Item onSelect={() => openEditSong(song)}>Edit</DropdownMenu.Item>
         <DropdownMenu.Item onSelect={() => openSongInNewTab(song)}>Open in new tab</DropdownMenu.Item>
         <DropdownMenu.Item onSelect={() => printSong(song)}>Print A5 card</DropdownMenu.Item>
+        {(song.scores || []).length > 0 && (
+          <DropdownMenu.Item onSelect={() => downloadTune(song)}>
+            Download MusicXML{song.scores.length > 1 ? ` (${song.scores.length} files)` : ''}
+          </DropdownMenu.Item>
+        )}
         {tags.length > 0 && (
           <DropdownMenu.Sub>
             <DropdownMenu.SubTrigger>Tags</DropdownMenu.SubTrigger>
@@ -584,15 +590,35 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
     </DropdownMenu.Root>
   );
 
+  // Save every score the song has as MusicXML files
+  const downloadTune = async (song) => {
+    try {
+      for (const score of song.scores || []) await downloadScore(score, { title: song.title });
+      track('home.score', 'download');
+    } catch (error) {
+      alert(`Could not download the tune: ${error.message}`);
+    }
+  };
+
   // What the song has to play along with: the tune written out, and backing tracks
   const songAssets = (song) => (
     <>
-      <Box
-        title={(song.scores || []).length ? 'Has the tune as notation' : 'No notation yet'}
-        style={{ display: 'flex', color: (song.scores || []).length ? 'var(--accent-9)' : 'var(--gray-a5)' }}
-      >
-        <Icon name="note" size={15} />
-      </Box>
+      {(song.scores || []).length ? (
+        <IconButton
+          size="1"
+          variant="ghost"
+          title="Download the tune as MusicXML"
+          aria-label={`Download the tune of ${song.title || 'this song'} as MusicXML`}
+          onClick={(event) => { event.preventDefault(); event.stopPropagation(); downloadTune(song); }}
+          style={{ margin: 0, color: 'var(--accent-9)' }}
+        >
+          <Icon name="note" size={15} />
+        </IconButton>
+      ) : (
+        <Box title="No notation yet" style={{ display: 'flex', color: 'var(--gray-a5)' }}>
+          <Icon name="note" size={15} />
+        </Box>
+      )}
       <Box
         title={(song.stems || []).length
           ? `${(song.stems || []).length} backing tracks`
