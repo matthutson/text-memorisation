@@ -5,6 +5,7 @@ import TextMemorisationApp from './components/TextMemorisationApp';
 import SignIn from './components/SignIn';
 import { getText, getCachedTags } from './utils/storage';
 import { isSignedIn, onAuthChange } from './utils/db';
+import { markOpened } from './utils/recentlyOpened';
 
 class ErrorBoundary extends React.Component {
   constructor(props) {
@@ -106,6 +107,12 @@ function App() {
       cancelled = true;
     };
   }, [route, currentText, signedIn]);
+
+  // Note when a song is opened, however it was reached, for the home page's
+  // Recently opened sort
+  useEffect(() => {
+    if (route.view === 'practice' && currentText?.id === route.songId) markOpened(currentText.id);
+  }, [route, currentText?.id]);
 
   // Keep the tab title in sync with the current view
   useEffect(() => {

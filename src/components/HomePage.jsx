@@ -40,13 +40,27 @@ import { exportCard } from '../utils/printCard';
 import { songPath, wantsNewTab } from '../utils/songLinks';
 import { countFor as tallyFor, forgetPractice, loadTally } from '../utils/practiceTally';
 import { PRACTICE_MINUTES } from '../hooks/usePracticeSession';
+import { loadOpened } from '../utils/recentlyOpened';
 
 const SORT_STORAGE_KEY = 'songSort';
 const VIEW_STORAGE_KEY = 'homeView';
 const SORTS = {
   recent: { label: 'Recently added', compare: (a, b) => b.createdAt - a.createdAt },
+  opened: {
+    label: 'Recently opened',
+    // Songs never opened here fall to the end, newest first among themselves
+    compare: (a, b, tally, opened) => (opened[b.id] || 0) - (opened[a.id] || 0) || b.createdAt - a.createdAt
+  },
   name: { label: 'Name (A–Z)', compare: (a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: 'base' }) },
   practised: { label: 'Most practised', compare: (a, b, tally) => tallyFor(tally, b.id) - tallyFor(tally, a.id) }
+};
+
+// A subgroup is a tag named under its group: "Bluegrass / Gospel" sits under
+// Bluegrass, and a song in it is in Bluegrass too
+const GROUP_SEPARATOR = ' / ';
+const leafName = (name = '') => {
+  const at = name.lastIndexOf(GROUP_SEPARATOR);
+  return at === -1 ? name : name.slice(at + GROUP_SEPARATOR.length);
 };
 
 const icons = {
@@ -69,6 +83,20 @@ const icons = {
       <line x1="4" y1="10" x2="4" y2="14" /><line x1="8" y1="6" x2="8" y2="18" />
       <line x1="12" y1="9" x2="12" y2="15" /><line x1="16" y1="4" x2="16" y2="20" />
       <line x1="20" y1="10" x2="20" y2="14" />
+    </>
+  ),
+  // A quaver: the song has the tune written out as notation
+  note: (
+    <>
+      <path d="M9 18V5l11-2v13" />
+      <circle cx="6" cy="18" r="3" fill="currentColor" /><circle cx="17" cy="16" r="3" fill="currentColor" />
+    </>
+  ),
+  list: (
+    <>
+      <line x1="9" y1="6" x2="20" y2="6" /><line x1="9" y1="12" x2="20" y2="12" /><line x1="9" y1="18" x2="20" y2="18" />
+      <circle cx="4.5" cy="6" r="1" fill="currentColor" /><circle cx="4.5" cy="12" r="1" fill="currentColor" />
+      <circle cx="4.5" cy="18" r="1" fill="currentColor" />
     </>
   ),
   menu: (
@@ -164,8 +192,10 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
   // Marks earned in the practice view land while this page is away, so the
   // tally is read again when the page comes back to the front
   const [tally, setTally] = useState(() => loadTally());
+  // When each song was last opened here, for the Recently opened sort
+  const [opened, setOpened] = useState(() => loadOpened());
   useEffect(() => {
-    const refresh = () => setTally(loadTally());
+    const refresh = () => { setTally(loadTally()); setOpened(loadOpened()); };
     window.addEventListener('focus', refresh);
     document.addEventListener('visibilitychange', refresh);
     return () => {
@@ -234,20 +264,39 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
     [tags]
   );
 
-  const countFor = (tagId) => {
-    if (tagId === 'all') return songs.length;
-    if (tagId === 'untagged') return songs.filter(song => (song.tagIds || []).length === 0).length;
-    return songs.filter(song => (song.tagIds || []).includes(tagId)).length;
+  // Each group's subgroups: the tags named under it
+  const subgroupsOf = useMemo(() => {
+    const byName = Object.fromEntries(tags.map(tag => [tag.name, tag]));
+    const groups = {};
+    for (const tag of tags) {
+      const at = tag.name.lastIndexOf(GROUP_SEPARATOR);
+      const parent = at === -1 ? null : byName[tag.name.slice(0, at)];
+      if (parent) (groups[parent.id] = groups[parent.id] || []).push(tag);
+    }
+    for (const list of Object.values(groups)) list.sort((a, b) => a.name.localeCompare(b.name));
+    return groups;
+  }, [tags]);
+
+  // A tag stands for itself and everything under it
+  const tagScope = (tagId) => {
+    const scope = new Set([tagId]);
+    const walk = (id) => (subgroupsOf[id] || []).forEach(child => { scope.add(child.id); walk(child.id); });
+    walk(tagId);
+    return scope;
   };
+
+  const inTag = (song, tagId) => {
+    if (tagId === 'all') return true;
+    if (tagId === 'untagged') return (song.tagIds || []).length === 0;
+    const scope = tagScope(tagId);
+    return (song.tagIds || []).some(id => scope.has(id));
+  };
+
+  const countFor = (tagId) => songs.filter(song => inTag(song, tagId)).length;
 
   // Search covers the title, the artist and the song's tag names
   const visibleSongs = useMemo(() => {
     const query = search.trim().toLowerCase();
-    const matchesTag = (song) => {
-      if (selectedTagId === 'all') return true;
-      if (selectedTagId === 'untagged') return (song.tagIds || []).length === 0;
-      return (song.tagIds || []).includes(selectedTagId);
-    };
     const matchesQuery = (song) => {
       if (!query) return true;
       const tagNames = (song.tagIds || []).map(id => tagsById[id]?.name || '').join(' ');
@@ -255,9 +304,11 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
     };
 
     return songs
-      .filter(song => matchesTag(song) && matchesQuery(song))
-      .sort((a, b) => SORTS[sortKey].compare(a, b, tally));
-  }, [songs, search, selectedTagId, sortKey, tagsById, tally]);
+      .filter(song => inTag(song, selectedTagId) && matchesQuery(song))
+      .sort((a, b) => (SORTS[sortKey] || SORTS.recent).compare(a, b, tally, opened));
+    // inTag reads the groups, which follow the tags
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [songs, search, selectedTagId, sortKey, tagsById, tally, opened, subgroupsOf]);
 
   // The player can only play what has a backing track; the rest are counted
   // at the foot of the queue rather than sitting in it as dead ends
@@ -270,7 +321,7 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
     ? 'All songs'
     : selectedTagId === 'untagged'
       ? 'Untagged'
-      : tagsById[selectedTagId]?.name || 'Songs';
+      : leafName(tagsById[selectedTagId]?.name) || 'Songs';
 
   // ---- Songs ----
 
@@ -469,8 +520,20 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
     const name = tagDialog?.name.trim();
     if (!name) return;
     await withTagErrors(async () => {
-      if (tagDialog.mode === 'edit') await updateTag(tagDialog.id, name);
-      else await createTag(name);
+      const prefix = tagDialog.parent ? tagDialog.parent + GROUP_SEPARATOR : '';
+      if (tagDialog.mode === 'edit') {
+        const old = tagsById[tagDialog.id]?.name || '';
+        const full = prefix + name;
+        await updateTag(tagDialog.id, full);
+        // Its subgroups keep their place under it
+        for (const tag of tags) {
+          if (tag.name.startsWith(old + GROUP_SEPARATOR)) {
+            await updateTag(tag.id, full + tag.name.slice(old.length));
+          }
+        }
+      } else {
+        await createTag(prefix + name);
+      }
     });
     setTagDialog(null);
     await loadData();
@@ -485,11 +548,107 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
 
   // ---- Rendering ----
 
-  const filters = [
-    { id: 'all', name: 'All songs' },
-    ...tags,
-    { id: 'untagged', name: 'Untagged' }
+  const songMenu = (song) => (
+    <DropdownMenu.Root>
+      <DropdownMenu.Trigger>
+        <IconButton size="1" variant="ghost" color="gray" aria-label={`Options for ${song.title}`}>
+          <Icon name="more" size={16} />
+        </IconButton>
+      </DropdownMenu.Trigger>
+      <DropdownMenu.Content size="1">
+        <DropdownMenu.Item onSelect={() => openEditSong(song)}>Edit</DropdownMenu.Item>
+        <DropdownMenu.Item onSelect={() => openSongInNewTab(song)}>Open in new tab</DropdownMenu.Item>
+        <DropdownMenu.Item onSelect={() => printSong(song)}>Print A5 card</DropdownMenu.Item>
+        {tags.length > 0 && (
+          <DropdownMenu.Sub>
+            <DropdownMenu.SubTrigger>Tags</DropdownMenu.SubTrigger>
+            <DropdownMenu.SubContent>
+              {tags.map(tag => (
+                <DropdownMenu.CheckboxItem
+                  key={tag.id}
+                  checked={(song.tagIds || []).includes(tag.id)}
+                  onSelect={(event) => {
+                    event.preventDefault();
+                    toggleSongTag(song, tag.id);
+                  }}
+                >
+                  {tag.name}
+                </DropdownMenu.CheckboxItem>
+              ))}
+            </DropdownMenu.SubContent>
+          </DropdownMenu.Sub>
+        )}
+        <DropdownMenu.Separator />
+        <DropdownMenu.Item color="red" onSelect={() => removeSong(song)}>Delete</DropdownMenu.Item>
+      </DropdownMenu.Content>
+    </DropdownMenu.Root>
+  );
+
+  // What the song has to play along with: the tune written out, and backing tracks
+  const songAssets = (song) => (
+    <>
+      <Box
+        title={(song.scores || []).length ? 'Has the tune as notation' : 'No notation yet'}
+        style={{ display: 'flex', color: (song.scores || []).length ? 'var(--accent-9)' : 'var(--gray-a5)' }}
+      >
+        <Icon name="note" size={15} />
+      </Box>
+      <Box
+        title={(song.stems || []).length
+          ? `${(song.stems || []).length} backing tracks`
+          : 'No backing tracks yet'}
+        style={{
+          display: 'flex',
+          color: (song.stems || []).length ? 'var(--accent-9)' : 'var(--gray-a5)'
+        }}
+      >
+        <Icon name="waveform" size={16} />
+      </Box>
+    </>
+  );
+
+  const tagBadges = (song) => (song.tagIds || []).map(tagId => tagsById[tagId] && (
+    <Badge
+      key={tagId}
+      variant="soft"
+      color="gray"
+      radius="full"
+      style={{ cursor: 'pointer' }}
+      onClick={() => onSelectTag(tagId)}
+    >
+      {leafName(tagsById[tagId].name)}
+    </Badge>
+  ));
+
+  const practiceLink = (song, props = {}) => (
+    <Button asChild {...props}>
+      <a
+        href={songPath(song)}
+        onClick={(event) => handlePracticeClick(event, song)}
+        onAuxClick={(event) => { if (event.button === 1) handlePracticeClick(event, song); }}
+        style={{ textDecoration: 'none' }}
+      >
+        Practice
+      </a>
+    </Button>
+  );
+
+  const placed = new Set(Object.values(subgroupsOf).flat().map(tag => tag.id));
+  const withSubgroups = (tag, depth) => [
+    { ...tag, depth, label: leafName(tag.name) },
+    ...(subgroupsOf[tag.id] || []).flatMap(child => withSubgroups(child, depth + 1))
   ];
+  const filters = [
+    { id: 'all', name: 'All songs', label: 'All songs', depth: 0 },
+    ...tags.filter(tag => !placed.has(tag.id)).flatMap(tag => withSubgroups(tag, 0)),
+    { id: 'untagged', name: 'Untagged', label: 'Untagged', depth: 0 }
+  ];
+
+  // Where a tag sits, for renaming just its own part of the name
+  const parentName = (tag) => {
+    const at = tag.name.lastIndexOf(GROUP_SEPARATOR);
+    return at === -1 || !placed.has(tag.id) ? '' : tag.name.slice(0, at);
+  };
 
   const sidebar = (
     <Flex direction="column" gap="1" p="3">
@@ -521,27 +680,31 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
             style={{
               borderRadius: 'var(--radius-3)',
               cursor: 'pointer',
-              background: isSelected ? 'var(--accent-a4)' : 'transparent'
+              background: isSelected ? 'var(--accent-a4)' : 'transparent',
+              marginLeft: filter.depth * 14
             }}
             onClick={() => {
               onSelectTag(filter.id);
               setIsSidebarOpen(false);
             }}
           >
-            <Text size="2" weight={isSelected ? 'bold' : 'regular'} truncate>
-              {filter.name}
+            <Text size="2" weight={isSelected ? 'bold' : 'regular'} color={filter.depth ? 'gray' : undefined} truncate>
+              {filter.label}
             </Text>
             <Flex align="center" gap="1">
               <Text size="1" color="gray" style={{ fontVariantNumeric: 'tabular-nums' }}>{count}</Text>
               {isRealTag && (
                 <DropdownMenu.Root>
                   <DropdownMenu.Trigger onClick={(event) => event.stopPropagation()}>
-                    <IconButton size="1" variant="ghost" color="gray" aria-label={`Edit ${filter.name}`}>
+                    <IconButton size="1" variant="ghost" color="gray" aria-label={`Edit ${filter.label}`}>
                       <Icon name="more" size={14} />
                     </IconButton>
                   </DropdownMenu.Trigger>
                   <DropdownMenu.Content size="1">
-                    <DropdownMenu.Item onSelect={() => setTagDialog({ mode: 'edit', id: filter.id, name: filter.name })}>
+                    <DropdownMenu.Item onSelect={() => setTagDialog({ mode: 'new', parent: filter.name, name: '' })}>
+                      New subgroup
+                    </DropdownMenu.Item>
+                    <DropdownMenu.Item onSelect={() => setTagDialog({ mode: 'edit', id: filter.id, parent: parentName(filter), name: filter.label })}>
                       Rename
                     </DropdownMenu.Item>
                     <DropdownMenu.Item color="red" onSelect={() => removeTag(filter)}>
@@ -648,6 +811,17 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
                 <Icon name="cards" />
               </IconButton>
             </Tooltip>
+            <Tooltip content="Song list">
+              <IconButton
+                className={viewMode === 'list' ? 'is-current-view' : undefined}
+                variant={viewMode === 'list' ? 'solid' : 'soft'}
+                color={viewMode === 'list' ? undefined : 'gray'}
+                onClick={() => changeView('list')}
+                aria-label="Show the songs as a list"
+              >
+                <Icon name="list" />
+              </IconButton>
+            </Tooltip>
             <Tooltip content="Player">
               <IconButton
                 className={viewMode === 'player' ? 'is-current-view' : undefined}
@@ -726,7 +900,7 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
                 ? 'All songs'
                 : selectedTagId === 'untagged'
                   ? 'Untagged'
-                  : tagsById[selectedTagId]?.name || 'Songs'}
+                  : leafName(tagsById[selectedTagId]?.name) || 'Songs'}
               <Text size="2" color="gray" ml="2">
                 {visibleSongs.length}
               </Text>
@@ -742,6 +916,47 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
                 <Button variant="soft" onClick={openNewSong}>Add your first song</Button>
               )}
             </Flex>
+          ) : viewMode === 'list' ? (
+            <Card size="1" style={{ padding: 0 }}>
+              {visibleSongs.map((song, index) => (
+                <Flex
+                  key={song.id}
+                  align="center"
+                  gap="3"
+                  px="3"
+                  py="2"
+                  className="home-list-row"
+                  style={{ borderTop: index ? '1px solid var(--gray-a4)' : 'none' }}
+                >
+                  <Box style={{ flex: '1 1 200px', minWidth: 0 }}>
+                    <Text as="div" size="2" weight="bold" truncate>{song.title}</Text>
+                    {song.artist && <Text as="div" size="1" color="gray" truncate>{song.artist}</Text>}
+                  </Box>
+                  <Flex gap="1" wrap="wrap" className="home-list-tags" style={{ flex: '1 1 160px', minWidth: 0 }}>
+                    {tagBadges(song)}
+                  </Flex>
+                  <Flex
+                    align="center"
+                    gap="2"
+                    onClick={() => cycleStatus(song)}
+                    title={`${statusFor(song).label}. Click for ${nextStatus(song).label}`}
+                    className="home-list-status"
+                    style={{ cursor: 'pointer', width: 84, flexShrink: 0 }}
+                  >
+                    <StatusBars status={statusFor(song)} />
+                    <Text size="1" weight="medium" style={{ color: statusFor(song).color }}>
+                      {statusFor(song).label}
+                    </Text>
+                  </Flex>
+                  <Flex align="center" gap="2" style={{ flexShrink: 0 }}>
+                    <Box className="home-list-tally"><TallyMarks count={tallyFor(tally, song.id)} color="var(--gray-11)" /></Box>
+                    {songAssets(song)}
+                  </Flex>
+                  {practiceLink(song, { size: '1', variant: 'soft' })}
+                  {songMenu(song)}
+                </Flex>
+              ))}
+            </Card>
           ) : (
             <Grid columns={{ initial: '1', xs: '2', md: '3', xl: '4' }} gap="3">
               {visibleSongs.map(song => (
@@ -755,55 +970,12 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
                         )}
                       </Box>
 
-                      <DropdownMenu.Root>
-                        <DropdownMenu.Trigger>
-                          <IconButton size="1" variant="ghost" color="gray" aria-label={`Options for ${song.title}`}>
-                            <Icon name="more" size={16} />
-                          </IconButton>
-                        </DropdownMenu.Trigger>
-                        <DropdownMenu.Content size="1">
-                          <DropdownMenu.Item onSelect={() => openEditSong(song)}>Edit</DropdownMenu.Item>
-                          <DropdownMenu.Item onSelect={() => openSongInNewTab(song)}>Open in new tab</DropdownMenu.Item>
-                          <DropdownMenu.Item onSelect={() => printSong(song)}>Print A5 card</DropdownMenu.Item>
-                          {tags.length > 0 && (
-                            <DropdownMenu.Sub>
-                              <DropdownMenu.SubTrigger>Tags</DropdownMenu.SubTrigger>
-                              <DropdownMenu.SubContent>
-                                {tags.map(tag => (
-                                  <DropdownMenu.CheckboxItem
-                                    key={tag.id}
-                                    checked={(song.tagIds || []).includes(tag.id)}
-                                    onSelect={(event) => {
-                                      event.preventDefault();
-                                      toggleSongTag(song, tag.id);
-                                    }}
-                                  >
-                                    {tag.name}
-                                  </DropdownMenu.CheckboxItem>
-                                ))}
-                              </DropdownMenu.SubContent>
-                            </DropdownMenu.Sub>
-                          )}
-                          <DropdownMenu.Separator />
-                          <DropdownMenu.Item color="red" onSelect={() => removeSong(song)}>Delete</DropdownMenu.Item>
-                        </DropdownMenu.Content>
-                      </DropdownMenu.Root>
+                      {songMenu(song)}
                     </Flex>
 
                     {(song.tagIds || []).length > 0 && (
                       <Flex gap="1" wrap="wrap">
-                        {(song.tagIds || []).map(tagId => tagsById[tagId] && (
-                          <Badge
-                            key={tagId}
-                            variant="soft"
-                            color="gray"
-                            radius="full"
-                            style={{ cursor: 'pointer' }}
-                            onClick={() => onSelectTag(tagId)}
-                          >
-                            {tagsById[tagId].name}
-                          </Badge>
-                        ))}
+                        {tagBadges(song)}
                       </Flex>
                     )}
 
@@ -826,17 +998,7 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
                       <Flex align="center" gap="2">
                         {/* The gate marks say at a glance how often this one gets reached for */}
                         <TallyMarks count={tallyFor(tally, song.id)} color="var(--gray-11)" />
-                        <Box
-                          title={(song.stems || []).length
-                            ? `${(song.stems || []).length} backing tracks`
-                            : 'No backing tracks yet'}
-                          style={{
-                            display: 'flex',
-                            color: (song.stems || []).length ? 'var(--accent-9)' : 'var(--gray-a5)'
-                          }}
-                        >
-                          <Icon name="waveform" size={16} />
-                        </Box>
+                        {songAssets(song)}
                       </Flex>
                     </Flex>
 
@@ -855,16 +1017,7 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
                       </Flex>
                     )}
 
-                    <Button asChild>
-                      <a
-                        href={songPath(song)}
-                        onClick={(event) => handlePracticeClick(event, song)}
-                        onAuxClick={(event) => { if (event.button === 1) handlePracticeClick(event, song); }}
-                        style={{ textDecoration: 'none' }}
-                      >
-                        Practice
-                      </a>
-                    </Button>
+                    {practiceLink(song)}
                   </Flex>
                 </Card>
               ))}
@@ -1052,7 +1205,9 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
       {/* Tag dialog */}
       <Dialog.Root open={!!tagDialog} onOpenChange={(open) => { if (!open) setTagDialog(null); }}>
         <Dialog.Content maxWidth="400px">
-          <Dialog.Title>{tagDialog?.mode === 'edit' ? 'Rename tag' : 'New tag'}</Dialog.Title>
+          <Dialog.Title>
+            {tagDialog?.mode === 'edit' ? 'Rename tag' : tagDialog?.parent ? `New subgroup of ${leafName(tagDialog.parent)}` : 'New tag'}
+          </Dialog.Title>
           <Flex direction="column" gap="4" mt="4">
             <TextField.Root
               size="3"
@@ -1100,6 +1255,10 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
           /* One button, and it is the way to the other view: a phone bar has
              no room to show you the view you are already looking at */
           .home-view-switch .is-current-view { display: none !important; }
+          /* A list row on a phone keeps the title, status and the way in */
+          .home-list-tags, .home-list-tally { display: none !important; }
+          .home-list-status { width: auto !important; }
+          .home-list-status .rt-Text { display: none; }
         }
       `}</style>
     </Box>
