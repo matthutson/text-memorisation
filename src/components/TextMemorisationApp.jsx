@@ -2055,6 +2055,7 @@ export default function TextMemorisationApp({ initialText = '', textData, onExit
                   {/* Music Tab Content */}
                   {currentTab === 'music' && (
                     <div className="flex-1 overflow-y-auto" style={{
+                      height: '100%',
                       backgroundColor: isDarkMode ? '#111827' : '#ffffff',
                       paddingBottom: 0
                     }}>
@@ -2067,7 +2068,7 @@ export default function TextMemorisationApp({ initialText = '', textData, onExit
                             wrap="wrap"
                             px="4"
                             py="3"
-                            style={{ borderBottom: `1px solid ${isDarkMode ? '#374151' : '#e5e7eb'}`, background: isDarkMode ? '#1f2937' : '#ffffff' }}
+                            style={{ position: 'sticky', top: 0, zIndex: 2, borderBottom: `1px solid ${isDarkMode ? '#374151' : '#e5e7eb'}`, background: isDarkMode ? '#1f2937' : '#ffffff' }}
                           >
                             <Flex gap="2">
                               <Button size="2" color={isPlayingMusic ? 'green' : undefined} onClick={handlePlayPause} style={{ minWidth: 76 }}>
