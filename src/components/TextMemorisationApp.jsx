@@ -1232,10 +1232,12 @@ export default function TextMemorisationApp({ initialText = '', textData, onExit
   // Not while teaching: there a hold means "wait here", not "move the song"
   const canScrub = isTrackTimed && isAutoAdvancing && !isTeaching;
 
-  const seekToScroll = (position, { throttle = false } = {}) => {
+  const seekToScroll = (position, { throttle = false, furthest: knownFurthest } = {}) => {
     const container = scrollContainerRef.current;
     if (!container || !engine?.duration) return;
-    const furthest = container.scrollWidth - container.clientWidth;
+    // Measuring the page lays out every column, so a caller that already
+    // knows how far it scrolls passes that in
+    const furthest = knownFurthest ?? (container.scrollWidth - container.clientWidth);
     if (furthest <= 0) return;
     // Rebuilding the playback buffers on every frame of a drag is more work
     // than a hand can see; twenty times a second already feels continuous
@@ -1245,15 +1247,34 @@ export default function TextMemorisationApp({ initialText = '', textData, onExit
     engine.seek(timeAt(anchors, position, engine.duration, furthest));
   };
 
+  // A drag only moves the words while the finger is down; the song follows
+  // once, when they come to rest. Seeking the audio and redrawing the player
+  // on every step of a drag is what made the words feel sticky on a phone.
+  const settleDrag = () => {
+    const drag = dragRef.current;
+    dragRef.current = null;
+    if (!drag?.moved || !scrollContainerRef.current) return;
+    lastSeekRef.current = 0;
+    seekToScroll(scrollContainerRef.current.scrollLeft, { furthest: drag.furthest });
+  };
+
   const startDrag = (event) => {
     const container = scrollContainerRef.current;
     if (!canScrub || !container) return;
+    // A finger that lands on gliding words catches them where they are
+    if (dragRef.current?.glide) cancelAnimationFrame(dragRef.current.glide);
+    const now = performance.now();
     dragRef.current = {
       pointerId: event.pointerId,
       fromX: event.clientX,
       fromScroll: container.scrollLeft,
+      // Measured once: asking on every move lays out the whole song each time
+      furthest: container.scrollWidth - container.clientWidth,
       moved: false,
-      lastMove: performance.now()
+      lastMove: now,
+      lastX: event.clientX,
+      velocity: 0,
+      frame: 0
     };
     try {
       container.setPointerCapture?.(event.pointerId);
@@ -1265,34 +1286,78 @@ export default function TextMemorisationApp({ initialText = '', textData, onExit
   const continueDrag = (event) => {
     const drag = dragRef.current;
     const container = scrollContainerRef.current;
-    if (!drag || !container || event.pointerId !== drag.pointerId) return;
+    if (!drag || drag.glide || !container || event.pointerId !== drag.pointerId) return;
 
-    drag.lastMove = performance.now();
+    const now = performance.now();
     const travelled = event.clientX - drag.fromX;
     // A finger that has barely moved is still a tap on a line
-    if (!drag.moved && Math.abs(travelled) < 4) return;
+    if (!drag.moved && Math.abs(travelled) < 4) {
+      drag.lastMove = now;
+      drag.lastX = event.clientX;
+      return;
+    }
     drag.moved = true;
 
-    const furthest = container.scrollWidth - container.clientWidth;
-    const next = Math.min(furthest, Math.max(0, drag.fromScroll - travelled));
-    container.scrollLeft = next;
-    seekToScroll(next, { throttle: true });
+    // How fast the finger is going, smoothed, so letting go can carry on at it
+    const elapsed = Math.max(1, now - drag.lastMove);
+    const speed = (drag.lastX - event.clientX) / elapsed;
+    drag.velocity = drag.velocity * 0.6 + speed * 0.4;
+    drag.lastMove = now;
+    drag.lastX = event.clientX;
+
+    drag.target = Math.min(drag.furthest, Math.max(0, drag.fromScroll - travelled));
+    // A phone sends more moves than it draws frames; only the latest counts
+    if (!drag.frame) {
+      drag.frame = requestAnimationFrame(() => {
+        drag.frame = 0;
+        if (dragRef.current === drag && container) container.scrollLeft = drag.target;
+      });
+    }
   };
 
   const endDrag = (event) => {
     const drag = dragRef.current;
-    dragRef.current = null;
-    if (!drag) return;
+    if (!drag || drag.glide) return;
     try {
       scrollContainerRef.current?.releasePointerCapture?.(drag.pointerId ?? event?.pointerId);
     } catch {
       // Already released, or never captured
     }
-    if (!drag.moved) return;
+    if (!drag.moved) {
+      dragRef.current = null;
+      return;
+    }
     swallowClickRef.current = true;
-    // Land on exactly where the hand left the page, throttle or no throttle
-    lastSeekRef.current = 0;
-    if (scrollContainerRef.current) seekToScroll(scrollContainerRef.current.scrollLeft);
+    const container = scrollContainerRef.current;
+    if (drag.frame) cancelAnimationFrame(drag.frame);
+    if (container && drag.target !== undefined) container.scrollLeft = drag.target;
+
+    // A flick carries on and slows, as a phone's own scrolling does. A finger
+    // that stopped before lifting has no speed left to carry.
+    const sinceMove = performance.now() - drag.lastMove;
+    if (!container || sinceMove > 80 || Math.abs(drag.velocity) < 0.2) {
+      settleDrag();
+      return;
+    }
+    let position = container.scrollLeft;
+    let velocity = drag.velocity; // pixels a millisecond
+    let last = performance.now();
+    const glide = (now) => {
+      if (dragRef.current !== drag) return;
+      const elapsed = Math.min(50, now - last);
+      last = now;
+      position = Math.min(drag.furthest, Math.max(0, position + velocity * elapsed));
+      velocity *= Math.pow(0.995, elapsed);
+      container.scrollLeft = position;
+      drag.lastMove = performance.now();
+      const atEdge = position <= 0 || position >= drag.furthest;
+      if (Math.abs(velocity) < 0.02 || atEdge) {
+        settleDrag();
+        return;
+      }
+      drag.glide = requestAnimationFrame(glide);
+    };
+    drag.glide = requestAnimationFrame(glide);
   };
 
   // A trackpad has no pointer to follow, so the wheel is read directly rather
@@ -1325,8 +1390,13 @@ export default function TextMemorisationApp({ initialText = '', textData, onExit
   useEffect(() => {
     const finish = () => {
       if (teachRef.current) endTeaching();
-      if (!dragRef.current) return;
-      if (dragRef.current.moved) swallowClickRef.current = true;
+      // Words gliding after a flick finish on their own
+      if (!dragRef.current || dragRef.current.glide) return;
+      if (dragRef.current.moved) {
+        swallowClickRef.current = true;
+        settleDrag();
+        return;
+      }
       dragRef.current = null;
     };
     window.addEventListener('pointerup', finish);

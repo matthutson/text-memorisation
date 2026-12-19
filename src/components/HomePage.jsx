@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { track } from '../utils/usage';
 import { downloadScore } from '../utils/transposeXml';
 import {
@@ -185,6 +185,17 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
   const [tags, setTags] = useState(() => getCachedTags() || []);
   const [songs, setSongs] = useState(() => withLocalStatus(getCachedTexts() || []));
   const [search, setSearch] = useState('');
+  // The bar is one row on a wide screen and two on a phone (the search
+  // drops below), so the drawer and its scrim start at its measured height
+  const topBarRef = useRef(null);
+  const [topBarHeight, setTopBarHeight] = useState(61);
+  useEffect(() => {
+    const bar = topBarRef.current;
+    if (!bar) return undefined;
+    const observer = new ResizeObserver(() => setTopBarHeight(bar.offsetHeight));
+    observer.observe(bar);
+    return () => observer.disconnect();
+  }, []);
   const [sortKey, setSortKey] = useState(() => localStorage.getItem(SORT_STORAGE_KEY) || 'recent');
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   // Cards to browse by, or the player to put a folder on with
@@ -767,9 +778,10 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
   );
 
   return (
-    <Box style={{ minHeight: '100vh', background: 'var(--gray-2)' }}>
+    <Box style={{ minHeight: '100vh', background: 'var(--gray-2)', '--home-bar-height': `${topBarHeight}px` }}>
       {/* Top bar */}
       <Box
+        ref={topBarRef}
         style={{
           position: 'sticky',
           top: 0,
@@ -778,7 +790,7 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
           borderBottom: '1px solid var(--gray-a5)'
         }}
       >
-        <Flex align="center" gap="3" px={{ initial: '3', md: '5' }} py="3">
+        <Flex align="center" gap="3" wrap="wrap" className="home-topbar" px={{ initial: '3', md: '5' }} py="3">
           <IconButton
             variant="ghost"
             color="gray"
@@ -793,7 +805,7 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
             The Repertoire
           </Heading>
 
-          <Box style={{ flex: 1, minWidth: 0, maxWidth: 420 }}>
+          <Box className="home-search" style={{ flex: 1, minWidth: 0, maxWidth: 420 }}>
             <TextField.Root
               size="2"
               placeholder="Search songs, artists and tags"
@@ -886,7 +898,7 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
           <Box
             onClick={() => setIsSidebarOpen(false)}
             className="home-scrim"
-            style={{ position: 'fixed', inset: '61px 0 0 0', background: 'var(--black-a6)', zIndex: 18 }}
+            style={{ position: 'fixed', inset: 'var(--home-bar-height) 0 0 0', background: 'var(--black-a6)', zIndex: 18 }}
           />
         )}
 
@@ -898,7 +910,7 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
             flexShrink: 0,
             borderRight: '1px solid var(--gray-a5)',
             background: 'var(--color-panel-solid)',
-            minHeight: 'calc(100vh - 61px)'
+            minHeight: 'calc(100vh - var(--home-bar-height))'
           }}
         >
           {sidebar}
@@ -1259,7 +1271,7 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
         /* The sidebar is a drawer on a phone and a column from md up */
         .home-sidebar {
           position: fixed;
-          top: 61px;
+          top: var(--home-bar-height);
           bottom: 0;
           left: 0;
           z-index: 19;
@@ -1268,7 +1280,7 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
         }
         .home-sidebar.is-open { transform: translateX(0); }
         @media (min-width: 768px) {
-          .home-sidebar { position: sticky; top: 61px; transform: none; }
+          .home-sidebar { position: sticky; top: var(--home-bar-height); transform: none; }
           .home-menu-button { display: none !important; }
           .home-scrim { display: none !important; }
         }
@@ -1285,6 +1297,12 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
           .home-list-tags, .home-list-tally { display: none !important; }
           .home-list-status { width: auto !important; }
           .home-list-status .rt-Text { display: none; }
+          /* A phone bar has no width left for the search box beside the
+             buttons, so it gets a row of its own under them */
+          .home-topbar { row-gap: var(--space-2) !important; }
+          .home-search { order: 10; flex: 1 0 100% !important; max-width: none !important; }
+          /* 16px stops iOS zooming the page when the box is tapped */
+          .home-search input { font-size: 16px; }
         }
       `}</style>
     </Box>
