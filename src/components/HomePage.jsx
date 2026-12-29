@@ -43,15 +43,16 @@ import { countFor as tallyFor, forgetPractice, loadTally } from '../utils/practi
 import { PRACTICE_MINUTES } from '../hooks/usePracticeSession';
 import { loadOpened } from '../utils/recentlyOpened';
 
-const SORT_STORAGE_KEY = 'songSort';
+// Renamed when Recently opened became the default, so it is everyone's start
+const SORT_STORAGE_KEY = 'songSort.v2';
 const VIEW_STORAGE_KEY = 'homeView';
 const SORTS = {
-  recent: { label: 'Recently added', compare: (a, b) => b.createdAt - a.createdAt },
   opened: {
     label: 'Recently opened',
     // Songs never opened here fall to the end, newest first among themselves
     compare: (a, b, tally, opened) => (opened[b.id] || 0) - (opened[a.id] || 0) || b.createdAt - a.createdAt
   },
+  recent: { label: 'Recently added', compare: (a, b) => b.createdAt - a.createdAt },
   name: { label: 'Name (A–Z)', compare: (a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: 'base' }) },
   practised: { label: 'Most practised', compare: (a, b, tally) => tallyFor(tally, b.id) - tallyFor(tally, a.id) }
 };
@@ -196,7 +197,10 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
     observer.observe(bar);
     return () => observer.disconnect();
   }, []);
-  const [sortKey, setSortKey] = useState(() => localStorage.getItem(SORT_STORAGE_KEY) || 'recent');
+  const [sortKey, setSortKey] = useState(() => {
+    const stored = localStorage.getItem(SORT_STORAGE_KEY);
+    return stored && SORTS[stored] ? stored : 'opened';
+  });
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   // Cards to browse by, or the player to put a folder on with
   const [viewMode, setViewMode] = useState(() => localStorage.getItem(VIEW_STORAGE_KEY) || 'cards');
@@ -317,7 +321,7 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
 
     return songs
       .filter(song => inTag(song, selectedTagId) && matchesQuery(song))
-      .sort((a, b) => (SORTS[sortKey] || SORTS.recent).compare(a, b, tally, opened));
+      .sort((a, b) => (SORTS[sortKey] || SORTS.opened).compare(a, b, tally, opened));
     // inTag reads the groups, which follow the tags
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [songs, search, selectedTagId, sortKey, tagsById, tally, opened, subgroupsOf]);
@@ -805,6 +809,8 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
             The Repertoire
           </Heading>
 
+          <Box className="home-row-break" style={{ display: 'none' }} />
+
           <Box className="home-search" style={{ flex: 1, minWidth: 0, maxWidth: 420 }}>
             <TextField.Root
               size="2"
@@ -827,7 +833,7 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
 
           <Box className="home-sort">
             <Select.Root value={sortKey} onValueChange={changeSort} size="2">
-              <Select.Trigger variant="soft" color="gray" />
+              <Select.Trigger variant="soft" color="gray" aria-label="Sort the songs" />
               <Select.Content>
                 {Object.entries(SORTS).map(([key, sort]) => (
                   <Select.Item key={key} value={key}>{sort.label}</Select.Item>
@@ -1034,8 +1040,6 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
                       </Flex>
 
                       <Flex align="center" gap="2">
-                        {/* The gate marks say at a glance how often this one gets reached for */}
-                        <TallyMarks count={tallyFor(tally, song.id)} color="var(--gray-11)" />
                         {songAssets(song)}
                       </Flex>
                     </Flex>
@@ -1285,7 +1289,6 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
           .home-scrim { display: none !important; }
         }
         @media (max-width: 640px) {
-          .home-sort { display: none; }
           .home-new-label { display: none; }
           /* The bar has room for the view switch or the tally, not both; the
              tally is in the drawer, which is a tap away either way. */
@@ -1300,7 +1303,10 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
           /* A phone bar has no width left for the search box beside the
              buttons, so it gets a row of its own under them */
           .home-topbar { row-gap: var(--space-2) !important; }
-          .home-search { order: 10; flex: 1 0 100% !important; max-width: none !important; }
+          /* The search and the sort share it, after a break in the row */
+          .home-row-break { display: block !important; order: 9; flex-basis: 100%; height: 0; }
+          .home-search { order: 10; flex: 1 1 0 !important; max-width: none !important; }
+          .home-sort { order: 11; }
           /* 16px stops iOS zooming the page when the box is tapped */
           .home-search input { font-size: 16px; }
         }

@@ -1569,7 +1569,6 @@ export default function TextMemorisationApp({ initialText = '', textData, onExit
             {/* Unified Control Bar — visible on all screen sizes */}
             <div className={`practice-header border-b flex-shrink-0 transition-colors ${isDarkMode ? 'border-gray-700 bg-gray-800' : 'border-gray-200 bg-white'}`}>
               <style>{`
-                .practice-header .header-short { display: none; }
                 /* On a phone the header is overhead: the words matter more, so
                    the labels go, the controls shrink and it stays on one row. */
                 @media (max-width: 640px) {
@@ -1590,8 +1589,6 @@ export default function TextMemorisationApp({ initialText = '', textData, onExit
                   .practice-header .header-row > button:first-child { width: 30px !important; min-width: 30px !important; }
                   .practice-header button { font-size: 11px !important; padding: 0 7px !important; }
                   .practice-header .header-tabs-optional { display: none !important; }
-                  .practice-header .header-words { width: 22px !important; }
-                  .practice-header .header-short { display: inline !important; }
                 }
               `}</style>
               {/* Row 1: Navigation + Core Controls */}
@@ -1649,22 +1646,24 @@ export default function TextMemorisationApp({ initialText = '', textData, onExit
                       <Text className="header-label" size="2" style={{ width: 40, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{visibility}%</Text>
                     </Flex>
 
-                    {/* How many words survive the hiding, so it sits with the slider */}
-                    <Flex align="center" gap="2" shrink="0">
-                      <Tooltip content="Words kept visible at the start of every line, however far the slider goes">
-                        <Text className="header-label" size="1" weight="medium" color="gray" style={{ textTransform: 'uppercase', letterSpacing: '0.05em' }}>Keep</Text>
-                      </Tooltip>
-                      <IconButton variant="outline" size="2" onClick={() => setAnchorWords(Math.max(0, anchorWords - 1))}>
-                        <span style={{ fontSize: 15, fontWeight: 'bold', lineHeight: 1 }}>−</span>
-                      </IconButton>
-                      <Text className="header-words" size="2" style={{ width: 52, textAlign: 'center', whiteSpace: 'nowrap' }}>
-                        <span className="header-label">{anchorWords === 0 ? 'none' : `${anchorWords} word${anchorWords > 1 ? 's' : ''}`}</span>
-                        <span className="header-short">{anchorWords === 0 ? '0' : anchorWords}</span>
-                      </Text>
-                      <IconButton variant="outline" size="2" onClick={() => setAnchorWords(Math.min(5, anchorWords + 1))}>
-                        <span style={{ fontSize: 15, fontWeight: 'bold', lineHeight: 1 }}>+</span>
-                      </IconButton>
-                    </Flex>
+                    {/* Scrolling on or off, where a hand can reach it while
+                        the song plays; the rest of its settings are below */}
+                    <Tooltip content={isAutoAdvancing ? 'Stop the words moving on their own' : 'Move the words along with the song'}>
+                      <Button
+                        className="header-auto"
+                        variant={isAutoAdvancing ? 'solid' : 'soft'}
+                        color={isAutoAdvancing ? 'blue' : 'gray'}
+                        size="2"
+                        aria-pressed={isAutoAdvancing}
+                        onClick={() => { setAutoScrollChoice(!isAutoAdvancing); track('text.autoScroll', isAutoAdvancing ? 'stop' : 'start'); }}
+                        style={{ flexShrink: 0 }}
+                      >
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                          <path d="M4 12h14M13 6l6 6-6 6" />
+                        </svg>
+                        Auto
+                      </Button>
+                    </Tooltip>
                   </>
                 )}
 
@@ -1738,6 +1737,24 @@ export default function TextMemorisationApp({ initialText = '', textData, onExit
                       Fit
                     </Button>
                   </Tooltip>
+
+                  <Separator orientation="vertical" size="1" />
+
+                    {/* How many words survive the hiding */}
+                    <Flex align="center" gap="2" shrink="0">
+                      <Tooltip content="Words kept visible at the start of every line, however far the slider goes">
+                        <Text size="1" weight="medium" color="gray" style={{ textTransform: 'uppercase', letterSpacing: '0.05em' }}>Keep</Text>
+                      </Tooltip>
+                      <IconButton variant="outline" size="3" onClick={() => setAnchorWords(Math.max(0, anchorWords - 1))}>
+                        <span style={{ fontSize: 15, fontWeight: 'bold', lineHeight: 1 }}>−</span>
+                      </IconButton>
+                      <Text size="2" style={{ width: 52, textAlign: 'center', whiteSpace: 'nowrap' }}>
+                        {anchorWords === 0 ? 'none' : `${anchorWords} word${anchorWords > 1 ? 's' : ''}`}
+                      </Text>
+                      <IconButton variant="outline" size="3" onClick={() => setAnchorWords(Math.min(5, anchorWords + 1))}>
+                        <span style={{ fontSize: 15, fontWeight: 'bold', lineHeight: 1 }}>+</span>
+                      </IconButton>
+                    </Flex>
 
                   <Separator orientation="vertical" size="1" />
 
@@ -1836,14 +1853,8 @@ export default function TextMemorisationApp({ initialText = '', textData, onExit
 
                   {/* Auto-Advance */}
                   <Flex align="center" gap="2" shrink="0">
-                    <Button
-                      variant={isAutoAdvancing ? 'solid' : 'outline'}
-                      color={isAutoAdvancing ? 'blue' : 'gray'}
-                      size="2"
-                      onClick={() => { setAutoScrollChoice(!isAutoAdvancing); track('text.autoScroll', isAutoAdvancing ? 'stop' : 'start'); }}
-                    >
-                      {isAutoAdvancing ? 'Stop' : 'Auto'}
-                    </Button>
+                    <Text size="1" weight="medium" color="gray" style={{ textTransform: 'uppercase', letterSpacing: '0.05em' }}>Scroll</Text>
+                    {!isAutoAdvancing && <Text size="1" color="gray">Off</Text>}
                     {isAutoAdvancing && isTrackTimed && (
                       <Text size="1" color="gray">
                         {!hasOverflow

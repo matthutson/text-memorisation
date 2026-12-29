@@ -8,14 +8,18 @@ import { track } from '../utils/usage';
 
 const waveformHeight = () => (window.innerWidth < 768 ? 64 : 96);
 
-const formatTime = (seconds, { signed = false } = {}) => {
-  if (seconds === null || seconds === undefined || Number.isNaN(seconds)) return '--:--.-';
+const formatTime = (seconds, { signed = false, tenths: showTenths = true } = {}) => {
+  if (seconds === null || seconds === undefined || Number.isNaN(seconds)) return showTenths ? '--:--.-' : '--:--';
   const total = Math.max(0, seconds);
   const mins = Math.floor(total / 60);
   const secs = Math.floor(total % 60);
   const tenths = Math.floor((total * 10) % 10);
-  return `${signed ? '-' : ''}${mins}:${secs.toString().padStart(2, '0')}.${tenths}`;
+  return `${signed ? '-' : ''}${mins}:${secs.toString().padStart(2, '0')}${showTenths ? `.${tenths}` : ''}`;
 };
+
+// The transport's clock gives up its tenths on a phone, so the buttons
+// between the two readings can be a size a thumb finds easily
+const clockOptions = (extra = {}) => ({ ...extra, tenths: window.innerWidth > 640 });
 
 // Icons are drawn on a 24 unit grid so they line up at any button size
 const glyphs = {
@@ -184,9 +188,9 @@ export default function SongPlayer({
 
   /** Write the clock without going through React */
   const showTime = useCallback((at) => {
-    if (elapsedLabelRef.current) elapsedLabelRef.current.textContent = formatTime(at);
+    if (elapsedLabelRef.current) elapsedLabelRef.current.textContent = formatTime(at, clockOptions());
     if (remainingLabelRef.current) {
-      remainingLabelRef.current.textContent = formatTime(duration ? duration - at : 0, { signed: true });
+      remainingLabelRef.current.textContent = formatTime(duration ? duration - at : 0, clockOptions({ signed: true }));
     }
   }, [duration]);
 
@@ -490,6 +494,23 @@ export default function SongPlayer({
   });
 
   const groupStyle = { display: 'flex', alignItems: 'center', gap: 4 };
+
+  // The transport's buttons are all one round shape; their size is set by
+  // the tp-btn and tp-play classes below, so a phone can take them in
+  const roundButton = (active = false) => ({
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+    padding: 0,
+    borderRadius: '50%',
+    border: 'none',
+    background: active ? colors.played : colors.control,
+    color: active ? '#fff' : colors.text,
+    cursor: 'pointer',
+    transition: 'background 0.15s, transform 0.1s'
+  });
+  const clockStyle = { fontSize: 13, fontVariantNumeric: 'tabular-nums', color: colors.dim, whiteSpace: 'nowrap', minWidth: 0 };
   const captionStyle = {
     fontSize: 9,
     fontWeight: 700,
@@ -613,51 +634,66 @@ export default function SongPlayer({
         ))}
       </div>
 
-      {/* Transport, with the play control given the most weight */}
-      <div className="player-transport" style={{ display: 'flex', alignItems: 'center', gap: 10, padding: isCollapsed ? '5px 12px' : '8px 12px 4px' }}>
-        <span ref={elapsedLabelRef} style={{ fontSize: 13, fontWeight: 600, fontVariantNumeric: 'tabular-nums', color: colors.dim, minWidth: 56 }}>
-          {formatTime(displayTime)}
+      {/* Transport: the play control in the middle with the same round
+          buttons either side of it, the two clocks beyond them, and the repeat
+          and fold buttons matching each other at the two ends. A grid keeps
+          the middle in the middle whatever the clocks say. */}
+      <div
+        className="player-transport"
+        style={{
+          display: 'grid',
+          gridTemplateColumns: 'auto minmax(0, 1fr) auto minmax(0, 1fr) auto',
+          alignItems: 'center',
+          gap: 10,
+          padding: isCollapsed ? '6px 12px' : '8px 12px 4px'
+        }}
+      >
+        <button
+          className="tp-btn"
+          style={roundButton(isRepeatOn)}
+          onClick={() => { setIsRepeatOn(!isRepeatOn); track('transport.repeat', isRepeatOn ? 'off' : 'on'); }}
+          title={isRepeatOn ? 'Stop repeating the song' : 'Play the song again each time it ends'}
+          aria-label="Repeat the song"
+          aria-pressed={isRepeatOn}
+        >
+          <Glyph name="repeat" size={18} />
+        </button>
+        <span ref={elapsedLabelRef} className="tp-clock" style={{ ...clockStyle, fontWeight: 600 }}>
+          {formatTime(displayTime, clockOptions())}
         </span>
-        <div className="player-buttons" style={{ ...groupStyle, gap: 6, margin: '0 auto' }}>
+        <div className="player-buttons" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
           {showMarks && (
-            <button style={button(false, { height: 38 })} onClick={() => goToBookmark(previousBookmark(bookmarks, timeRef.current) || bookmarks[0])} title="Previous bookmark">
+            <button className="tp-btn" style={roundButton()} onClick={() => goToBookmark(previousBookmark(bookmarks, timeRef.current) || bookmarks[0])} title="Previous bookmark">
               <Glyph name="prevMark" size={18} />
             </button>
           )}
-          <button style={button(false, { height: 38 })} onClick={() => seek(timeRef.current - 5)} title="Back five seconds">
+          <button className="tp-btn" style={roundButton()} onClick={() => seek(timeRef.current - 5)} title="Back five seconds">
             <Glyph name="back5" size={18} />
           </button>
           <button
             data-play
-            style={button(true, { height: 44, minWidth: 76, borderRadius: 22 })}
+            className="tp-play"
+            style={{ ...roundButton(true), borderRadius: 999 }}
             onClick={togglePlay}
             title={isPlaying ? 'Pause' : 'Play'}
           >
-            <Glyph name={isPlaying ? 'pause' : 'play'} size={20} />
+            <Glyph name={isPlaying ? 'pause' : 'play'} size={22} />
           </button>
-          <button style={button(false, { height: 38 })} onClick={() => seek(timeRef.current + 5)} title="Forward five seconds">
+          <button className="tp-btn" style={roundButton()} onClick={() => seek(timeRef.current + 5)} title="Forward five seconds">
             <Glyph name="fwd5" size={18} />
           </button>
           {showMarks && (
-            <button style={button(false, { height: 38 })} onClick={() => goToBookmark(nextBookmark(bookmarks, timeRef.current))} title="Next bookmark">
+            <button className="tp-btn" style={roundButton()} onClick={() => goToBookmark(nextBookmark(bookmarks, timeRef.current))} title="Next bookmark">
               <Glyph name="nextMark" size={18} />
             </button>
           )}
-          <button
-            style={button(isRepeatOn, { height: 38 })}
-            onClick={() => { setIsRepeatOn(!isRepeatOn); track('transport.repeat', isRepeatOn ? 'off' : 'on'); }}
-            title={isRepeatOn ? 'Stop repeating the song' : 'Play the song again each time it ends'}
-            aria-label="Repeat the song"
-            aria-pressed={isRepeatOn}
-          >
-            <Glyph name="repeat" size={18} />
-          </button>
         </div>
-        <span ref={remainingLabelRef} style={{ fontSize: 13, fontVariantNumeric: 'tabular-nums', color: colors.dim, minWidth: 56, textAlign: 'right' }}>
-          {formatTime(duration ? duration - displayTime : 0, { signed: true })}
+        <span ref={remainingLabelRef} className="tp-clock" style={{ ...clockStyle, textAlign: 'right' }}>
+          {formatTime(duration ? duration - displayTime : 0, clockOptions({ signed: true }))}
         </span>
         <button
-          style={button(false, { height: 30, minWidth: 30, padding: '0 6px' })}
+          className="tp-btn"
+          style={roundButton()}
           onClick={toggleCollapsed}
           title={isCollapsed ? 'Show the full player' : 'Fold the player away to read'}
           aria-label={isCollapsed ? 'Show the full player' : 'Fold the player away'}
@@ -767,19 +803,28 @@ export default function SongPlayer({
       </div>
 
       <style>{`
+        .tp-btn { width: 42px; height: 42px; }
+        .tp-play { width: 72px; height: 50px; }
+        .tp-btn:active, .tp-play:active { transform: scale(0.94); }
+        @media (max-width: 640px) {
+          .tp-btn { width: 36px; height: 36px; }
+          .tp-play { width: 56px; height: 44px; }
+          .player-buttons { gap: 4px !important; }
+          .tp-clock { font-size: 11px !important; }
+        }
+        @media (max-width: 380px) {
+          /* The narrowest phones: a touch smaller, so both clocks still fit */
+          .tp-btn { width: 33px; height: 33px; }
+          .tp-play { width: 50px; height: 42px; }
+        }
         @media (max-width: 640px) {
           /* A phone screen is mostly for the words, so the transport gives
              back every row it can: the loop nudges go, the padding shrinks,
              and the buttons come in to where a thumb still reaches. */
           .player-advanced { display: none !important; }
-          .player-transport { gap: 6px !important; padding: 5px 8px 2px !important; }
+          .player-transport { gap: 5px !important; padding: 6px 8px 4px !important; }
           .player-sections { gap: 9px !important; padding: 2px 8px 6px !important; }
           .player-sections button { height: 28px !important; min-width: 30px !important; padding: 0 6px !important; }
-          .player-transport button { height: 32px !important; }
-          .player-transport button[data-play] { height: 38px !important; min-width: 54px !important; }
-          .player-buttons { gap: 2px !important; }
-          .player-transport > span { min-width: 0 !important; font-size: 11px !important; }
-          .player-transport button:not([data-play]) { min-width: 30px !important; padding: 0 5px !important; }
         }
       `}</style>
     </div>
