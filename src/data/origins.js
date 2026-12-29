@@ -277,5 +277,22 @@ const DRAFTS = [
 
 const byTitle = Object.fromEntries(DRAFTS.flatMap(({ songs, ...origins }) => songs.map(title => [titleKey(title), origins])));
 
-/** What is known about where a song comes from: the saved words, or a draft */
-export const originsOf = (song) => song?.origins || byTitle[titleKey(song?.title)] || null;
+export const ORIGIN_PARTS = [
+  { id: 'summary', label: 'Where it comes from', rows: 5 },
+  { id: 'earliest', label: 'Earliest known', rows: 2 },
+  { id: 'otherNames', label: 'Other names', rows: 2 },
+  { id: 'travelled', label: 'How it travelled', rows: 4 },
+  { id: 'recordings', label: 'Recordings worth hearing', rows: 3 }
+];
+const hasWords = (origins) => ORIGIN_PARTS.some(part => origins?.[part.id]);
+
+/**
+ * What is written about where a song comes from: the saved words, or a draft.
+ * A song can have a place saved and nothing written, which is not a history.
+ * The drafts for tunes come with `notes` (see useTuneNotes), once loaded.
+ */
+export const originsOf = (song, notes = null) => {
+  if (hasWords(song?.origins)) return song.origins;
+  // Songs go by title; an imported tune of the same name may be another tune
+  return (song?.id?.startsWith('text-') && byTitle[titleKey(song.title)]) || notes?.historyOf(song) || null;
+};

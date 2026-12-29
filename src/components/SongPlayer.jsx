@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import SongAudio from '../utils/songAudio';
 import { peaksFromBuffer } from '../utils/peaks';
-import { ControlButton, ControlRow, Field, Stepper } from './Controls';
+import { ControlButton, ControlRow, Field, Stepper, Tap } from './Controls';
 import { boolOr, loadSettings, numberOr, saveSettings } from '../utils/practiceSettings';
 import { snapLoop, stickySnap, secondsPerBeat, gridUnit, findOnsets, nearestOnset } from '../utils/beatGrid';
 import { track } from '../utils/usage';
@@ -496,6 +496,7 @@ export default function SongPlayer({
           aria-pressed={isRepeatOn}
         >
           <Glyph name="repeat" size={20} />
+          <Tap />
         </button>
         <span ref={elapsedLabelRef} className="tp-clock">
           {formatTime(displayTime, clockOptions())}
@@ -503,12 +504,15 @@ export default function SongPlayer({
         <div className="player-buttons">
           <button type="button" className="tp-btn" onClick={() => seek(timeRef.current - 5)} title="Back five seconds" aria-label="Back five seconds">
             <Glyph name="back5" size={22} />
+            <Tap />
           </button>
           <button type="button" className="tp-play" onClick={togglePlay} title={isPlaying ? 'Pause' : 'Play'} aria-label={isPlaying ? 'Pause' : 'Play'}>
             <Glyph name={isPlaying ? 'pause' : 'play'} size={24} />
+            <Tap />
           </button>
           <button type="button" className="tp-btn" onClick={() => seek(timeRef.current + 5)} title="Forward five seconds" aria-label="Forward five seconds">
             <Glyph name="fwd5" size={22} />
+            <Tap />
           </button>
         </div>
         <span ref={remainingLabelRef} className="tp-clock" style={{ textAlign: 'right' }}>
@@ -523,6 +527,7 @@ export default function SongPlayer({
           aria-expanded={!isCollapsed}
         >
           <Glyph name={isCollapsed ? 'chevronUp' : 'chevronDown'} size={20} />
+          <Tap />
         </button>
       </div>
 

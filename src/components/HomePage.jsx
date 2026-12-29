@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { startTransition, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { track } from '../utils/usage';
 import { downloadScore } from '../utils/transposeXml';
 import {
@@ -45,11 +45,12 @@ import { useGrowingList } from '../hooks/useGrowingList';
 import { loadOpened } from '../utils/recentlyOpened';
 import { CommonnessMenu } from './Commonness';
 import OriginsDialog from './OriginsDialog';
-import { COMMONNESS, commonnessOf } from '../data/commonness';
+import FilterSheet from './FilterSheet';
+import { commonnessOf } from '../data/commonness';
+import { FACETS, NO_FILTERS, passes, facetReader } from '../data/facets';
 import { isTuneOnly } from '../utils/tuneVersions';
-import { hasChords } from '../utils/chords';
-import { originsOf } from '../data/origins';
-import { ControlButton, ControlRow } from './Controls';
+import { useTuneNotes } from '../hooks/useTuneNotes';
+import { ControlButton, Segments, Tap } from './Controls';
 import './sessions.css';
 
 // Renamed when Recently opened became the default, so it is everyone's start
@@ -62,13 +63,10 @@ const KINDS = [
   { id: 'tunes', label: 'Tunes', includes: isTuneOnly }
 ];
 
-// What a song can be asked to have. Ticking two asks for both.
-const HAVING = [
-  { id: 'lyrics', label: 'Lyrics', has: (song) => Boolean(song.content?.trim()) },
-  { id: 'chords', label: 'Chords', has: (song) => hasChords(song.content) },
-  { id: 'tune', label: 'Tune (sheet music)', has: (song) => (song.scores || []).length > 0 },
-  { id: 'track', label: 'Backing track', has: (song) => (song.stems || []).length > 0 },
-  { id: 'origins', label: 'Origins', has: (song) => Boolean(song.origins || originsOf(song)) }
+const VIEWS = [
+  { id: 'cards', title: 'Song cards', icon: 'cards' },
+  { id: 'list', title: 'Song list', icon: 'list' },
+  { id: 'player', title: 'Player', icon: 'disc' }
 ];
 
 const barsOf = (song) => commonnessOf(song)?.bars || 0;
@@ -218,18 +216,19 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
   }, []);
   const [isTallyOpen, setIsTallyOpen] = useState(false);
   const [originsSong, setOriginsSong] = useState(null);
-  // One level of how commonly songs are played, or all of them
-  const [level, setLevel] = useState('all');
   // Not kept for next time: songs missing for a forgotten reason look lost
-  const [having, setHaving] = useState([]);
-  const toggleHaving = (id) => {
-    setHaving(list => (list.includes(id) ? list.filter(item => item !== id) : [...list, id]));
-    track('home.having', id);
-  };
+  const [filters, setFilters] = useState(NO_FILTERS);
+  const [isFilterOpen, setIsFilterOpen] = useState(false);
+  const activeFilters = FACETS.flatMap(facet => facet.options
+    .filter(option => filters[facet.id].includes(option.id))
+    .map(option => ({ ...option, facetId: facet.id })));
+  const dropFilter = ({ facetId, id }) => setFilters(now => ({ ...now, [facetId]: now[facetId].filter(item => item !== id) }));
+  const tuneNotes = useTuneNotes();
   const [kindId, setKindId] = useState(() => localStorage.getItem('homeKind') || 'all');
   const kind = KINDS.find(item => item.id === kindId) || KINDS[0];
+  // The list can take its time: the control has already moved
   const chooseKind = (id) => {
-    setKindId(id);
+    startTransition(() => setKindId(id));
     localStorage.setItem('homeKind', id);
     track('home.kind', id);
   };
@@ -264,7 +263,7 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
   };
 
   const changeView = (mode) => {
-    setViewMode(mode);
+    startTransition(() => setViewMode(mode));
     localStorage.setItem(VIEW_STORAGE_KEY, mode);
     track('home.view', mode);
   };
@@ -311,22 +310,20 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
     return { inTag: isIn, countFor: (tagId) => counts[tagId] || 0 };
   }, [songs, subgroupsOf]);
 
-  // Search covers the title, the artist and the song's tag names
-  const visibleSongs = useMemo(() => {
-    const query = search.trim().toLowerCase();
-    const matchesQuery = (song) => {
-      if (!query) return true;
-      const tagNames = (song.tagIds || []).map(id => tagsById[id]?.name || '').join(' ');
-      return `${song.title} ${song.artist || ''} ${tagNames}`.toLowerCase().includes(query);
-    };
+  // What each song is, worked out once and only when it is first asked for
+  const facetsOf = useMemo(() => facetReader(tagsById, tuneNotes), [tagsById, tuneNotes]);
 
-    return songs
-      .filter(song => inTag(song, selectedTagId) && matchesQuery(song))
-      .filter(kind.includes)
-      .filter(song => HAVING.every(item => !having.includes(item.id) || item.has(song)))
-      .filter(song => level === 'all' || commonnessOf(song)?.id === level)
-      .sort((a, b) => (SORTS[sortKey] || SORTS.opened).compare(a, b, tally, opened));
-  }, [songs, search, selectedTagId, sortKey, kind, level, having, tagsById, tally, opened, inTag]);
+  // Search covers the title, the artist, the tags, where the song is from and
+  // the other names it goes by. Every word has to be there, in any order.
+  const query = useDeferredValue(search);
+  const foundSongs = useMemo(() => {
+    const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+    return songs.filter(kind.includes).filter(song => words.every(word => facetsOf(song).words.includes(word)));
+  }, [songs, kind, query, facetsOf]);
+  const visibleSongs = useMemo(() => foundSongs
+    .filter(song => inTag(song, selectedTagId) && passes(facetsOf(song), filters))
+    .sort((a, b) => (SORTS[sortKey] || SORTS.opened).compare(a, b, tally, opened)),
+  [foundSongs, selectedTagId, sortKey, filters, facetsOf, tally, opened, inTag]);
   const { drawn: drawnSongs, moreRef } = useGrowingList(visibleSongs);
 
   // The player can only play what has a backing track; the rest are counted
@@ -651,6 +648,9 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
   );
 
   const placed = new Set(Object.values(subgroupsOf).flat().map(tag => tag.id));
+  // The tags at the top are the genres. A subgroup chosen at the side shows as itself.
+  const genres = tags.filter(tag => !placed.has(tag.id) || tag.id === selectedTagId).map(tag => ({ id: tag.id, name: leafName(tag.name) }));
+  const genreId = selectedTagId;
   // A group is folded until it is opened, or something in it is chosen
   const holdsChosen = (tag) => (subgroupsOf[tag.id] || []).some(child => child.id === selectedTagId || holdsChosen(child));
   const isOpenGroup = (tag) => openGroups[tag.id] ?? holdsChosen(tag);
@@ -658,7 +658,7 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
     { ...tag, depth, label: leafName(tag.name), isGroup: Boolean(subgroupsOf[tag.id]), isOpen: isOpenGroup(tag) },
     ...(isOpenGroup(tag) ? subgroupsOf[tag.id] || [] : []).flatMap(child => withSubgroups(child, depth + 1))
   ];
-  const filters = [
+  const sidebarRows = [
     { id: 'all', name: 'All songs', label: 'All songs', depth: 0 },
     ...tags.filter(tag => !placed.has(tag.id)).flatMap(tag => withSubgroups(tag, 0)),
     { id: 'untagged', name: 'Untagged', label: 'Untagged', depth: 0 }
@@ -683,7 +683,7 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
         </Tooltip>
       </Flex>
 
-      {filters.map(filter => {
+      {sidebarRows.map(filter => {
         const isSelected = selectedTagId === filter.id;
         const isRealTag = filter.id !== 'all' && filter.id !== 'untagged';
         const count = countFor(filter.id);
@@ -812,7 +812,7 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
               style={{ flex: 1, minWidth: 0 }}
               size="3"
               placeholder="Search"
-              aria-label="Search songs, artists and tags"
+              aria-label="Search by name, artist, tag or place"
               value={search}
               onChange={(event) => setSearch(event.target.value)}
             >
@@ -827,37 +827,17 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
                 </TextField.Slot>
               )}
             </TextField.Root>
-            <DropdownMenu.Root>
-              <DropdownMenu.Trigger>
-                <IconButton
-                  size="3"
-                  className="home-filter"
-                  variant={having.length ? 'solid' : 'soft'}
-                  color={having.length ? undefined : 'gray'}
-                  aria-label={having.length ? `Filter: ${having.length} on` : 'Filter by what a song has'}
-                >
-                  <Icon name="filter" />
-                </IconButton>
-              </DropdownMenu.Trigger>
-              <DropdownMenu.Content size="2" align="end" className="home-filter-menu">
-                <DropdownMenu.Label>Only songs with</DropdownMenu.Label>
-                {HAVING.map(item => (
-                  <DropdownMenu.CheckboxItem
-                    key={item.id}
-                    checked={having.includes(item.id)}
-                    onSelect={(event) => { event.preventDefault(); toggleHaving(item.id); }}
-                  >
-                    {item.label}
-                  </DropdownMenu.CheckboxItem>
-                ))}
-                {having.length > 0 && (
-                  <>
-                    <DropdownMenu.Separator />
-                    <DropdownMenu.Item onSelect={() => setHaving([])}>Clear</DropdownMenu.Item>
-                  </>
-                )}
-              </DropdownMenu.Content>
-            </DropdownMenu.Root>
+            <IconButton
+              size="3"
+              className="home-filter"
+              variant={activeFilters.length ? 'solid' : 'soft'}
+              color={activeFilters.length ? undefined : 'gray'}
+              onClick={() => { setIsFilterOpen(true); track('home.filter', 'open'); }}
+              aria-label={activeFilters.length ? `Filter: ${activeFilters.length} on` : 'Filter'}
+            >
+              <Icon name="filter" />
+              <Tap />
+            </IconButton>
           </Flex>
 
           <Box className="home-sort">
@@ -872,44 +852,13 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
           </Box>
 
           {/* Cards to browse by, or the player to put a folder on with */}
-          <Flex gap="2" className="home-view-switch">
-            <Tooltip content="Song cards">
-              <IconButton
-                size="3"
-                className={viewMode === 'cards' ? 'is-current-view' : undefined}
-                variant={viewMode === 'cards' ? 'solid' : 'soft'}
-                color={viewMode === 'cards' ? undefined : 'gray'}
-                onClick={() => changeView('cards')}
-                aria-label="Show the song cards"
-              >
-                <Icon name="cards" />
-              </IconButton>
-            </Tooltip>
-            <Tooltip content="Song list">
-              <IconButton
-                size="3"
-                className={viewMode === 'list' ? 'is-current-view' : undefined}
-                variant={viewMode === 'list' ? 'solid' : 'soft'}
-                color={viewMode === 'list' ? undefined : 'gray'}
-                onClick={() => changeView('list')}
-                aria-label="Show the songs as a list"
-              >
-                <Icon name="list" />
-              </IconButton>
-            </Tooltip>
-            <Tooltip content="Player">
-              <IconButton
-                size="3"
-                className={viewMode === 'player' ? 'is-current-view' : undefined}
-                variant={viewMode === 'player' ? 'solid' : 'soft'}
-                color={viewMode === 'player' ? undefined : 'gray'}
-                onClick={() => changeView('player')}
-                aria-label="Show the player"
-              >
-                <Icon name="disc" />
-              </IconButton>
-            </Tooltip>
-          </Flex>
+          <Segments
+            className="home-view-switch"
+            aria-label="How to show the songs"
+            options={VIEWS.map(view => ({ id: view.id, title: view.title, label: <Icon name={view.icon} /> }))}
+            value={viewMode}
+            onChange={changeView}
+          />
 
           <Tooltip content="Practice tally">
             <IconButton size="3" className="home-tally-button" variant="soft" color="gray" onClick={() => { setIsTallyOpen(true); track('tally.open'); }} aria-label="Practice tally">
@@ -969,17 +918,13 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
             />
           ) : (
           <>
-          <div className="home-kinds" role="group" aria-label="What to show">
-            <ControlRow>
-              {KINDS.map(item => (
-                <ControlButton key={item.id} isOn={item.id === kind.id} onClick={() => chooseKind(item.id)}>{item.label}</ControlButton>
-              ))}
-            </ControlRow>
+          <div className="home-kinds">
+            <Segments options={KINDS} value={kind.id} onChange={chooseKind} aria-label="What to show" />
           </div>
-          {having.length > 0 && (
-            <div className="home-having" role="group" aria-label="Only songs with">
-              {HAVING.filter(item => having.includes(item.id)).map(item => (
-                <ControlButton key={item.id} onClick={() => toggleHaving(item.id)} aria-label={`Stop filtering by ${item.label}`}>
+          {activeFilters.length > 0 && (
+            <div className="home-having" role="group" aria-label="Filters">
+              {activeFilters.map(item => (
+                <ControlButton key={`${item.facetId} ${item.id}`} onClick={() => dropFilter(item)} aria-label={`Stop filtering by ${item.label}`}>
                   {item.label} <span aria-hidden="true">✕</span>
                 </ControlButton>
               ))}
@@ -993,27 +938,22 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
                   ? 'Untagged'
                   : leafName(tagsById[selectedTagId]?.name) || 'Songs'}
               <Text size="2" color="gray" ml="2">
-                {visibleSongs.length}
+                {visibleSongs.length.toLocaleString()}
               </Text>
             </Heading>
             <Flex gap="2" className="home-heading-end">
-              <Select.Root value={level} onValueChange={(value) => { setLevel(value); track('home.level', value); }} size="3">
-                <Select.Trigger variant="soft" color="gray" aria-label="Show songs by how commonly they are played" />
-                <Select.Content>
-                  <Select.Item value="all">Any level</Select.Item>
-                  {COMMONNESS.map(item => <Select.Item key={item.id} value={item.id}>{item.label}</Select.Item>)}
-                </Select.Content>
-              </Select.Root>
               <Button size="3" variant="soft" onClick={() => { onOpenSessions(); track('sessions.open'); }}>Sessions</Button>
             </Flex>
           </Flex>
 
+          {/* A new choice fades in rather than snapping */}
+          <div key={`${kind.id} ${viewMode} ${selectedTagId}`} className="home-results">
           {visibleSongs.length === 0 ? (
             <Flex direction="column" align="center" gap="2" py="9">
               <Text size="3" color="gray">
-                {search ? `Nothing matches “${search}”` : having.length ? 'Nothing here has all of that' : level !== 'all' ? 'Nothing at this level here' : kind.id === 'tunes' ? 'No tunes without words here yet' : 'No songs here yet'}
+                {search ? `Nothing matches “${search}”` : activeFilters.length ? 'Nothing here fits all of those filters' : kind.id === 'tunes' ? 'No tunes without words here yet' : 'No songs here yet'}
               </Text>
-              {!search && !having.length && level === 'all' && kind.id !== 'tunes' && (
+              {!search && !activeFilters.length && kind.id !== 'tunes' && (
                 <Button variant="soft" onClick={openNewSong}>Add your first song</Button>
               )}
             </Flex>
@@ -1065,6 +1005,7 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
             </Grid>
           )}
           {drawnSongs.length < visibleSongs.length && <div ref={moreRef} style={{ height: 1 }} />}
+          </div>
           </>
           )}
         </Box>
@@ -1187,6 +1128,20 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
         </Dialog.Content>
       </Dialog.Root>
 
+      <FilterSheet
+        isOpen={isFilterOpen}
+        onOpenChange={setIsFilterOpen}
+        songs={foundSongs}
+        facetsOf={facetsOf}
+        filters={filters}
+        onChange={(next, what) => { setFilters(next); track('home.filter', what); }}
+        genres={genres}
+        genreId={genreId}
+        onGenre={onSelectTag}
+        inGenre={inTag}
+        shownCount={visibleSongs.length}
+      />
+
       <OriginsDialog
         song={originsSong}
         isOpen={!!originsSong}
@@ -1287,7 +1242,7 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
           left: 0;
           z-index: 19;
           transform: translateX(-100%);
-          transition: transform 0.2s ease;
+          transition: transform 320ms var(--ctl-ease);
         }
         .home-sidebar.is-open { transform: translateX(0); }
         @media (min-width: 768px) {
@@ -1344,14 +1299,27 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
         }
         .home-list-row .home-status { width: 108px; }
         .home-kinds { max-width: 420px; margin-bottom: 16px; }
-        .home-kinds .ctl-button { flex: 1; }
+        .home-view-switch { flex: none; }
+        .home-view-switch .ctl-button { width: 44px; padding: 0; }
+        /* Quiet: how the songs look matters less than which are shown */
+        .home-view-switch .ctl-button.is-on { color: var(--gray-12); }
+        .home-view-switch .ctl-thumb { background: var(--gray-a5); }
+        .home-results { animation: fade-in 200ms ease-out; }
+        .home-scrim { animation: fade-in 200ms ease-out; }
+        .home-having .ctl-button { animation: fade-in 200ms ease-out; }
+        .home-card { transition: transform 260ms var(--ctl-ease); }
+        .home-card:has(.home-song-link:active) { transform: scale(0.98); transition-duration: 60ms; }
+        @media (prefers-reduced-motion: reduce) {
+          .home-sidebar { transition: none; }
+          .home-view-switch .ctl-button.is-on { background: var(--gray-a5) !important; }
+          .home-card:has(.home-song-link:active) { transform: none; background: var(--gray-a3); }
+        }
         .home-fold { display: flex; align-items: center; justify-content: center; width: 44px; height: 36px; margin: -4px 0; border: 0; background: none; color: var(--gray-11); cursor: pointer; }
         .home-fold svg { transition: transform 0.15s; }
         .home-fold.is-open svg { transform: rotate(90deg); }
         .home-having { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
         .home-having .ctl-button { padding: 0 14px; gap: 8px; }
         .home-search .home-filter { width: 44px; height: 44px; flex: none; }
-        .home-filter-menu .rt-BaseMenuItem { height: 44px; }
         /* Rows off the screen are not laid out, so a thousand tunes scroll like ten */
         .home-song { content-visibility: auto; contain-intrinsic-size: auto 64px; }
         .home-heading-end .rt-Button, .home-heading-end .rt-SelectTrigger { height: 44px; }
@@ -1372,9 +1340,6 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
           /* The lines of the icon, not its empty edge, meet the margin */
           .home-menu-button { margin-left: -12px !important; }
           .home-sidebar .rt-Flex .rt-Flex { min-height: 44px; }
-          /* One button, and it is the way to the other view: a phone bar has
-             no room to show you the view you are already looking at */
-          .home-view-switch .is-current-view { display: none !important; }
           /* A list row on a phone keeps the title, status and the way in */
           .home-list-tags, .home-list-tally { display: none !important; }
           .home-list-assets { display: none; }

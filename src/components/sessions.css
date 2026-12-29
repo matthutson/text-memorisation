@@ -93,3 +93,4 @@
 .version-info > span { flex: 1; min-width: 0; }
 .version-info .ctl-button { flex: 0 0 auto; padding: 0 14px; background: #f0f0f3; color: #1c2024; }
 .version-info .ctl-button.is-on { background: var(--accent-9); color: #fff; }
+.ses-from { display: block; font-size: 13px; line-height: 18px; color: var(--gray-11); }

@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { DropdownMenu } from '@radix-ui/themes';
-import { ControlButton, ControlRow } from './Controls';
+import { ControlButton, Segments } from './Controls';
 import { PageBar } from './SessionsPage';
 import SessionForm from './SessionForm';
 import SongPicker from './SongPicker';
@@ -198,10 +198,12 @@ export default function SessionPage({ sessionId, isNew, isGuest, onBack, onOpenS
         <h1 className="ses-name">{session.name}</h1>
         {details.flavour && <p className="ses-flavour">{details.flavour}</p>}
         <div className="ses-tabs">
-          <ControlRow>
-            <ControlButton isOn={tab === 'about'} onClick={() => showTab('about')}>About</ControlButton>
-            <ControlButton isOn={tab === 'songs'} onClick={() => showTab('songs')}>Songs{total ? ` (${total})` : ''}</ControlButton>
-          </ControlRow>
+          <Segments
+            aria-label="Show"
+            options={[{ id: 'about', label: 'About' }, { id: 'songs', label: `Songs${total ? ` (${total})` : ''}` }]}
+            value={tab}
+            onChange={showTab}
+          />
         </div>
 
         {tab === 'about' ? (

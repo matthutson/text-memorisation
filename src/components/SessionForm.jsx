@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ControlButton, ControlRow, Field } from './Controls';
+import { ControlButton, Field, Segments } from './Controls';
 import { PageBar } from './SessionsPage';
 import { BASICS, CHOICES, HOUSE_RULES, NOTES } from '../data/sessionChoices';
 
@@ -37,13 +37,13 @@ export default function SessionForm({ session, onSave, onCancel, onDelete }) {
   // Pressing the choice that is on clears it, and it is left off the page
   const choice = (key) => (
     <Field key={key} label={CHOICES[key].label}>
-      <ControlRow>
-        {CHOICES[key].options.map(option => (
-          <ControlButton key={option} isOn={details[key] === option} onClick={() => set(key, details[key] === option ? '' : option)}>
-            {option}
-          </ControlButton>
-        ))}
-      </ControlRow>
+      <Segments
+        canClear
+        aria-label={CHOICES[key].label}
+        options={CHOICES[key].options.map(option => ({ id: option, label: option }))}
+        value={details[key]}
+        onChange={option => set(key, details[key] === option ? '' : option)}
+      />
     </Field>
   );
 

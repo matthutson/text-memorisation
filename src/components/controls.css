@@ -1,5 +1,6 @@
 /* The shared controls. Sizes come in steps of four, targets are 44px, and
    colour comes from the theme so light and dark need no second set. */
+:root { --ctl-ease: cubic-bezier(0.32, 0.72, 0, 1); }
 .ctl-grid {
   display: flex;
   flex-wrap: wrap;
@@ -31,6 +32,8 @@
   cursor: pointer;
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
+  position: relative;
+  transition: background-color 160ms ease-out, color 160ms ease-out, transform 260ms var(--ctl-ease);
 }
 .ctl-row .ctl-button { background: transparent; }
 .ctl-button.is-on, .ctl-row .ctl-button.is-on { background: var(--accent-9); color: #fff; }
@@ -41,8 +44,40 @@
 .ctl-button:focus-visible { outline: 2px solid var(--accent-8); outline-offset: 2px; }
 .ctl-button:not(:disabled):active { background: var(--gray-a5); }
 .ctl-button.is-on:active { background: var(--accent-10); }
+/* A press goes in at once and comes back gently */
+.ctl-button:not(:disabled):active, .tp-btn:not(:disabled):active, .tp-play:not(:disabled):active { transform: scale(0.94); transition-duration: 60ms; }
+
+/* One choice out of a few: the blue is one piece, and slides */
+.ctl-segments { position: relative; isolation: isolate; user-select: none; -webkit-user-select: none; }
+.ctl-segments .ctl-button { touch-action: pan-y; }
+.ctl-segments .ctl-button, .ctl-segments .ctl-button.is-on, .ctl-segments .ctl-button:not(:disabled):active { background: transparent; }
+.ctl-thumb {
+  position: absolute;
+  z-index: -1;
+  top: 0;
+  left: 0;
+  height: 100%;
+  border-radius: 10px;
+  background: var(--accent-9);
+  pointer-events: none;
+  transition: transform 340ms var(--ctl-ease), width 340ms var(--ctl-ease), opacity 160ms ease-out;
+}
+.ctl-thumb.is-still { transition: none; }
+
+/* Laid over a button on an iPhone so that it taps back: see haptics.js */
+.tap-switch { position: absolute; inset: 0; border-radius: inherit; cursor: inherit; }
+.tap-switch input { position: absolute; width: 1px; height: 1px; margin: 0; opacity: 0; pointer-events: none; }
+
+/* Fades stay when less motion is asked for: the blue goes from one to the
+   other without crossing the space between */
+@media (prefers-reduced-motion: reduce) {
+  .ctl-button:not(:disabled):active, .tp-btn:not(:disabled):active, .tp-play:not(:disabled):active { transform: none; }
+  .ctl-thumb { display: none; }
+  .ctl-segments .ctl-button.is-on, .ctl-segments .ctl-button.is-on:not(:disabled):active { background: var(--accent-9); }
+}
 @media (hover: hover) {
   .ctl-button:not(:disabled):not(.is-on):not(.is-danger):hover { background: var(--gray-a4); }
+  .ctl-segments .ctl-button:not(:disabled):not(.is-on):not(.is-danger):hover { background: transparent; }
 }
 .ctl-field > .ctl-button { flex: 0 0 44px; }
 .ctl-icon { flex: 0 0 44px; width: 44px; padding: 0; }
@@ -109,6 +144,8 @@
   cursor: pointer;
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
+  position: relative;
+  transition: background-color 160ms ease-out, color 160ms ease-out, transform 260ms var(--ctl-ease);
 }
 /* Only play is filled in: it is the one the eye should go to */
 .tp-play { width: 72px; height: 48px; border-radius: 24px; background: var(--accent-9); color: #fff; }
@@ -167,4 +204,31 @@
 /* Fades stay when less motion is asked for; only the slide goes */
 @media (max-width: 767px) and (prefers-reduced-motion: reduce) {
   .practice-settings.ctl-grid:not(.is-open) { transform: none; }
+}
+
+/* Every filter in one sheet: centred on a wide screen, up from the foot of a
+   phone, where the thumb is */
+.filter-sheet { display: flex; flex-direction: column; max-height: min(760px, 86vh) !important; padding: 0 !important; overflow: hidden !important; }
+.filter-title { padding: 20px 20px 12px; }
+.filter-body { flex: 1 1 auto; min-height: 0; padding: 0 20px 20px; overflow-y: auto; overscroll-behavior: contain; }
+.filter-heading { margin: 16px 0 8px; font-size: 13px; line-height: 20px; font-weight: 600; color: var(--gray-11); }
+.filter-body section:first-child .filter-heading { margin-top: 0; }
+.filter-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.filter-chips .filter-chip { flex: 0 0 auto; padding: 0 14px; }
+.filter-count { font-size: 12px; font-weight: 400; opacity: 0.75; font-variant-numeric: tabular-nums; }
+.filter-foot { display: flex; gap: 8px; padding: 12px 20px calc(12px + env(safe-area-inset-bottom, 0px)); border-top: 1px solid var(--gray-a4); }
+.filter-foot .ctl-button.is-on { flex: 2 1 0; }
+@media (max-width: 640px) {
+  .rt-BaseDialogScrollPadding:has(> .filter-sheet) { margin: auto 0 0; padding: 0; }
+  .filter-sheet { max-width: none !important; margin: 0 !important; border-radius: 20px 20px 0 0 !important; }
+  .filter-sheet[data-state='open'] { animation: sheet-up 380ms var(--ctl-ease) !important; }
+  .filter-sheet[data-state='closed'] { animation: sheet-down 220ms ease-in !important; }
+}
+@keyframes sheet-up { from { transform: translateY(100%); } to { transform: none; } }
+@keyframes sheet-down { from { transform: none; } to { transform: translateY(100%); } }
+@keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes fade-out { from { opacity: 1; } to { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .filter-sheet[data-state='open'] { animation: fade-in 180ms ease-out !important; }
+  .filter-sheet[data-state='closed'] { animation: fade-out 140ms ease-in !important; }
 }

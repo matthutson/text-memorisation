@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Dialog, Slider } from '@radix-ui/themes';
-import { ControlButton, ControlRow, Field, Stepper } from './Controls';
+import { ControlButton, ControlRow, Field, Stepper, Tap } from './Controls';
 import { MAX_ZOOM, MIN_ZOOM } from '../hooks/useScore';
 import { formatSteps } from '../utils/chords';
 import { track } from '../utils/usage';
@@ -84,6 +84,7 @@ export const ScoreTransport = ({ view }) => {
         aria-pressed={isRepeatOn}
       >
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M17 2l4 4-4 4M3 11V9a3 3 0 0 1 3-3h15M7 22l-4-4 4-4M21 13v2a3 3 0 0 1-3 3H3" /></svg>
+        <Tap />
       </button>
       <button
         type="button"
@@ -94,9 +95,11 @@ export const ScoreTransport = ({ view }) => {
         aria-pressed={hasClick}
       >
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M9 3h6l4 18H5zM6.5 15h11M12 15l6.5-9" /></svg>
+        <Tap />
       </button>
       <button type="button" className="tp-btn" onClick={toStart} disabled={!isReady} title="Back to the start" aria-label="Back to the start">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M5 5h2.5v14H5zM19 5v14L8.5 12z" /></svg>
+        <Tap />
       </button>
     </div>
     <button
@@ -107,6 +110,7 @@ export const ScoreTransport = ({ view }) => {
       aria-label={isPlaying ? 'Pause' : 'Play'}
     >
       <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d={isPlaying ? 'M6 5h4v14H6zM14 5h4v14h-4z' : 'M7 5l12 7-12 7z'} /></svg>
+      <Tap />
     </button>
     <ControlRow>
       <ControlButton onClick={() => { setTempo(tempo - 5); track('music.tempo', 'slower'); }} disabled={!isReady || tempo <= 20} aria-label="Slower">

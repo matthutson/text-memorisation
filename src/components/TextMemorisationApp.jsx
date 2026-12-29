@@ -3,7 +3,7 @@ import { Flex, Button, IconButton, Slider as RadixSlider, Text, Tooltip } from '
 import { addScore, isMissingColumn, removeScore, updateText, saveSongFacts } from '../utils/storage';
 import StemPlayerWrapper from './StemPlayerWrapper';
 import SongPlayer from './SongPlayer';
-import { ControlButton, ControlRow, Field, SettingsPanel, Stepper } from './Controls';
+import { ControlButton, ControlRow, Field, Segments, SettingsPanel, Stepper } from './Controls';
 import { boolOr, loadSettings, numberOr, saveSettings } from '../utils/practiceSettings';
 import { hasTiming, positionAt, timeAt, toAnchors, withAnchors } from '../utils/scrollTiming';
 import { vocalAnchors } from '../utils/vocalTiming';
@@ -1390,15 +1390,20 @@ export default function TextMemorisationApp({ initialText = '', isGuest = false,
                 .header-end { display: flex; margin-left: auto; }
                 .header-gap { flex: 1; }
                 .header-tablature { flex: 0 0 64px; }
-                .header-tab { flex: 0 0 auto; padding: 0 14px; }
-                .header-tab.is-on { background: var(--gray-a5) !important; color: var(--gray-12) !important; }
+                .header-tabs .ctl-button { flex: 0 0 auto; padding: 0 14px; }
+                /* Quiet, since it sits beside what is being read */
+                .header-tabs .ctl-button.is-on { color: var(--gray-12); }
+                .header-tabs .ctl-thumb { background: var(--gray-a5); }
+                @media (prefers-reduced-motion: reduce) {
+                  .header-tabs .ctl-button.is-on { background: var(--gray-a5) !important; }
+                }
                 .practice-settings { border-top: 1px solid var(--gray-a4); }
                 .phone-only { display: none !important; }
                 @media (max-width: 767px) {
                   .phone-only { display: flex !important; }
                   .desktop-only { display: none !important; }
                   .header-row { gap: 8px; padding: 4px 8px; }
-                  .header-tab { min-width: 48px; padding: 0 8px; }
+                  .header-tabs .ctl-button { min-width: 48px; padding: 0 8px; }
                   .header-label { display: none; }
                   .header-slider { flex: 1 1 0; width: auto; min-width: 40px; padding: 0 8px; }
                   /* Laid over the words rather than pushing them down, so the
@@ -1426,10 +1431,13 @@ export default function TextMemorisationApp({ initialText = '', isGuest = false,
                     has sheet music to switch to */}
                 {hasTuneOnly && <span className="header-gap" />}
                 {!hasTuneOnly && <div className={scores.length || currentTab === 'music' ? undefined : 'desktop-only'}>
-                  <ControlRow>
-                    <ControlButton className="header-tab" isOn={currentTab === 'text'} onClick={() => showTab('text')}>Words</ControlButton>
-                    <ControlButton className="header-tab" isOn={currentTab === 'music'} onClick={() => showTab('music')}>Tune</ControlButton>
-                  </ControlRow>
+                  <Segments
+                    className="header-tabs"
+                    aria-label="Show"
+                    options={[{ id: 'text', label: 'Words' }, { id: 'music', label: 'Tune' }]}
+                    value={currentTab}
+                    onChange={showTab}
+                  />
                 </div>}
 
                 {currentTab === 'text' && (

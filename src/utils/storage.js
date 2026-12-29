@@ -58,26 +58,43 @@ const clearOldCaches = () => {
 export const getCachedTexts = () => getCachedList()?.data || null;
 
 // The whole list has to fit in the few megabytes a phone gives a site, and it
-// has thousands of tunes in it, so a song is kept without what it does not have
-// and its scores as only their file names.
+// has thousands of tunes in it, so a song is kept without what it does not have,
+// under one-letter names, with its scores as only their file names.
+const SHORT_NAMES = {
+  id: 'i', title: 't', artist: 'a', content: 'c', scores: 's', tagIds: 'g', createdAt: 'd', updatedAt: 'u',
+  commonness: 'l', tuneVersions: 'v', key: 'k', origins: 'o'
+};
+const LONG_NAMES = Object.fromEntries(Object.entries(SHORT_NAMES).map(([long, short]) => [short, long]));
 const packText = (text) => {
-  const kept = {};
-  for (const [key, value] of Object.entries(text)) {
-    const isNothing = value === null || value === undefined || value === '' || (typeof value === 'object' && !Object.keys(value).length);
-    if (!isNothing && !(key === 'status' && value === 'new') && !(key === 'folderId' && value === 'default')) kept[key] = value;
+  const slim = { ...text };
+  if (slim.updatedAt === slim.createdAt) delete slim.updatedAt;
+  slim.scores = (text.scores || []).map(score => score.file || score);
+  // Most tunes have one score, and only its key is known about it
+  const notes = Object.entries(text.tuneVersions || {});
+  if (notes.length === 1 && notes[0][0] === slim.scores[0] && Object.keys(notes[0][1]).join() === 'key') {
+    slim.key = notes[0][1].key;
+    delete slim.tuneVersions;
   }
-  if (kept.scores) kept.scores = kept.scores.map(score => score.file || score);
+  const kept = {};
+  for (const [name, value] of Object.entries(slim)) {
+    const isNothing = value === null || value === undefined || value === '' || (typeof value === 'object' && !Object.keys(value).length);
+    if (!isNothing && !(name === 'status' && value === 'new') && !(name === 'folderId' && value === 'default')) kept[SHORT_NAMES[name] || name] = value;
+  }
   return kept;
 };
-const unpackText = (kept) => ({
-  commonness: '', origins: null, tuneVersions: {}, content: '', artist: '', status: 'new', folderId: 'default',
-  stems: [], scrollMap: [], tagIds: [],
-  ...kept,
-  scores: (kept.scores || []).map(score => (typeof score === 'string' ? storedScore(kept.id, score) : score))
-});
-const LIST_KEY = 'texts_all.v2';
+const unpackText = (kept) => {
+  const { key, ...slim } = Object.fromEntries(Object.entries(kept).map(([name, value]) => [LONG_NAMES[name] || name, value]));
+  return {
+    commonness: '', origins: null, content: '', artist: '', status: 'new', folderId: 'default',
+    stems: [], scrollMap: [], tagIds: [], updatedAt: slim.createdAt,
+    tuneVersions: key ? { [slim.scores[0]]: { key } } : {},
+    ...slim,
+    scores: (slim.scores || []).map(score => (typeof score === 'string' ? storedScore(slim.id, score) : score))
+  };
+};
+const LIST_KEY = 'texts_all.v3';
 const LIST_CHANGED = 'texts_all.changed';
-localStorage.removeItem('cache_texts_all'); // how it was kept before
+['cache_texts_all', 'cache_texts_all.v2'].forEach(name => localStorage.removeItem(name)); // how it was kept before
 // Unpacked once, however often it is asked for
 let unpacked = null;
 const getCachedList = () => {

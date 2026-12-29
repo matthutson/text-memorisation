@@ -1,17 +1,12 @@
 import React, { useState } from 'react';
 import { Dialog } from '@radix-ui/themes';
 import { ControlButton } from './Controls';
-import { originsOf } from '../data/origins';
-import { saveSongFacts } from '../utils/storage';
+import { ORIGIN_PARTS, originsOf } from '../data/origins';
+import { collectionOf, PLACES, placesOf } from '../data/places';
+import { useTuneNotes } from '../hooks/useTuneNotes';
+import { songPath } from '../utils/songLinks';
+import { getCachedTexts, saveSongFacts } from '../utils/storage';
 import { track } from '../utils/usage';
-
-const PARTS = [
-  { id: 'summary', label: 'Where it comes from', rows: 5 },
-  { id: 'earliest', label: 'Earliest known', rows: 2 },
-  { id: 'otherNames', label: 'Other names', rows: 2 },
-  { id: 'travelled', label: 'How it travelled', rows: 4 },
-  { id: 'recordings', label: 'Recordings worth hearing', rows: 3 }
-];
 
 // Sources are typed one to a line: a link, with a name in front if it has one
 const sourcesToText = (sources = []) => sources.map(({ title, url }) => (title ? `${title} ${url}` : url)).join('\n');
@@ -28,16 +23,27 @@ export default function OriginsDialog({ song, isOpen, onOpenChange, isGuest = fa
   const [draft, setDraft] = useState(null); // the words being edited, or null
   const [saved, setSaved] = useState(null); // what was just saved, until the song catches up
   const [isSaving, setIsSaving] = useState(false);
-  const origins = saved || originsOf(song);
+  const tuneNotes = useTuneNotes();
   if (!song) return null;
+  const stored = saved || song.origins;
+  const origins = originsOf({ ...song, origins: stored }, tuneNotes);
+  const places = placesOf({ ...song, origins: stored });
+
+  // What is certain about an imported tune: which collection it is in, what it
+  // is called at sessions, and where else it is here
+  const collection = collectionOf(song);
+  const atSessions = tuneNotes?.sessionOf(song.id);
+  const alsoIds = isOpen && atSessions ? tuneNotes.sameTune(song.id) : [];
+  const alsoHere = alsoIds.length ? (getCachedTexts() || []).filter(item => alsoIds.includes(item.id)) : [];
 
   const close = (open) => {
     if (!open) { setDraft(null); setSaved(null); }
     onOpenChange(open);
   };
 
-  const keep = async (next) => {
+  const keep = async (words) => {
     setIsSaving(true);
+    const next = stored?.places && !words.places ? { ...words, places: stored.places } : words;
     try {
       await saveSongFacts(song.id, { origins: next });
       setSaved(next);
@@ -51,6 +57,12 @@ export default function OriginsDialog({ song, isOpen, onOpenChange, isGuest = fa
       setIsSaving(false);
     }
   };
+
+  // A place is not a history, so choosing one leaves the words as they were
+  const togglePlace = (id) => keep({
+    ...stored,
+    places: places.includes(id) ? places.filter(item => item !== id) : [...places, id]
+  });
 
   const startEditing = () => setDraft({ ...origins, sourcesText: sourcesToText(origins?.sources) });
   const saveDraft = () => {
@@ -69,7 +81,7 @@ export default function OriginsDialog({ song, isOpen, onOpenChange, isGuest = fa
 
         {draft ? (
           <div className="ses-form">
-            {PARTS.map(part => (
+            {ORIGIN_PARTS.map(part => (
               <label key={part.id} className="ses-input">
                 <span>{part.label}</span>
                 <textarea rows={part.rows} value={draft[part.id] || ''} onChange={event => setDraft({ ...draft, [part.id]: event.target.value })} />
@@ -86,13 +98,42 @@ export default function OriginsDialog({ song, isOpen, onOpenChange, isGuest = fa
           </div>
         ) : (
           <>
-            {!isVisible && <p className="ses-text">Nothing written about this one yet.</p>}
+            {isGuest
+              ? places.length > 0 && <p className="ses-text">{places.join(', ')}</p>
+              : (
+                <div className="filter-chips" role="group" aria-label="Where it is from">
+                  {PLACES.map(place => (
+                    <ControlButton key={place.id} className="filter-chip" isOn={places.includes(place.id)} disabled={isSaving} onClick={() => togglePlace(place.id)}>{place.id}</ControlButton>
+                  ))}
+                </div>
+              )}
+            {(collection || atSessions) && (
+              <section className="ses-part">
+                <h3>{collection ? 'Where this copy is from' : 'At sessions'}</h3>
+                {collection && <p className="ses-text">{collection.printed}</p>}
+                {collection && <a className="ses-source" href={collection.source.url} target="_blank" rel="noopener noreferrer">{collection.source.title}</a>}
+                {atSessions && (
+                  <a className="ses-source" href={atSessions.url} target="_blank" rel="noopener noreferrer">
+                    {atSessions.name ? `Known at sessions as “${atSessions.name}”` : 'This tune'} at The Session
+                  </a>
+                )}
+              </section>
+            )}
+            {alsoHere.length > 0 && (
+              <section className="ses-part">
+                <h3>Also here</h3>
+                {alsoHere.map(item => (
+                  <a key={item.id} className="ses-source" href={songPath(item)}>{item.title}<small className="ses-from">{item.artist}</small></a>
+                ))}
+              </section>
+            )}
+            {!isVisible && <p className="ses-text ses-part">No history written for this one yet.</p>}
             {isVisible && (
               <>
                 {!origins.isApproved && (
-                  <p className="ses-note">Draft. Guests can’t see this until you approve it.</p>
+                  <p className="ses-note ses-part">Draft. Guests can’t see this until you approve it.</p>
                 )}
-                {PARTS.filter(part => origins[part.id]).map(part => (
+                {ORIGIN_PARTS.filter(part => origins[part.id]).map(part => (
                   <section key={part.id} className="ses-part">
                     <h3>{part.label}</h3>
                     <p className="ses-text">{origins[part.id]}</p>
