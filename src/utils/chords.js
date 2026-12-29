@@ -50,6 +50,17 @@ export const isChord = (token) => {
 // Transpose one stretch of a chord line, keeping the chords over their
 // syllables. `state` carries the columns owed across calls, so a line split
 // over several text nodes still lines up.
+/** Whether a song's words have chords over them: a line of nothing else */
+export const hasChords = (html) => (html || '')
+  .replace(/<\/(?:p|div|li|h\d|pre)>|<br\s*\/?>/gi, '\n')
+  .replace(/<[^>]+>/g, '')
+  .replace(/&nbsp;|\u00a0/g, ' ')
+  .split('\n')
+  .some(line => {
+    const tokens = line.split(/[\s|]+/).filter(Boolean);
+    return tokens.length > 0 && tokens.every(isChord) && (tokens.length > 1 || tokens[0] !== 'A');
+  });
+
 export function transposeChordText(text, steps, useFlats, state = { debt: 0 }) {
   if (!steps) return text;
 

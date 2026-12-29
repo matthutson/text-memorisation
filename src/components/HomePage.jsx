@@ -46,6 +46,8 @@ import { CommonnessMenu } from './Commonness';
 import OriginsDialog from './OriginsDialog';
 import { COMMONNESS, commonnessOf } from '../data/commonness';
 import { isTuneOnly } from '../utils/tuneVersions';
+import { hasChords } from '../utils/chords';
+import { originsOf } from '../data/origins';
 import { ControlButton, ControlRow } from './Controls';
 import './sessions.css';
 
@@ -57,6 +59,15 @@ const KINDS = [
   { id: 'all', label: 'Everything', includes: () => true },
   { id: 'songs', label: 'Songs', includes: (song) => !isTuneOnly(song) },
   { id: 'tunes', label: 'Tunes', includes: isTuneOnly }
+];
+
+// What a song can be asked to have. Ticking two asks for both.
+const HAVING = [
+  { id: 'lyrics', label: 'Lyrics', has: (song) => Boolean(song.content?.trim()) },
+  { id: 'chords', label: 'Chords', has: (song) => hasChords(song.content) },
+  { id: 'tune', label: 'Tune (sheet music)', has: (song) => (song.scores || []).length > 0 },
+  { id: 'track', label: 'Backing track', has: (song) => (song.stems || []).length > 0 },
+  { id: 'origins', label: 'Origins', has: (song) => Boolean(song.origins || originsOf(song)) }
 ];
 
 const barsOf = (song) => commonnessOf(song)?.bars || 0;
@@ -84,6 +95,7 @@ const leafName = (name = '') => {
 };
 
 const icons = {
+  filter: <path d="M4 7h16M7 12h10M10 17h4" />,
   search: <path d="M21 21l-4.35-4.35M11 19a8 8 0 1 1 0-16 8 8 0 0 1 0 16z" />,
   plus: <path d="M12 5v14M5 12h14" />,
   more: <path d="M12 5h.01M12 12h.01M12 19h.01" strokeWidth="3" />,
@@ -206,6 +218,12 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
   const [originsSong, setOriginsSong] = useState(null);
   // One level of how commonly songs are played, or all of them
   const [level, setLevel] = useState('all');
+  // Not kept for next time: songs missing for a forgotten reason look lost
+  const [having, setHaving] = useState([]);
+  const toggleHaving = (id) => {
+    setHaving(list => (list.includes(id) ? list.filter(item => item !== id) : [...list, id]));
+    track('home.having', id);
+  };
   const [kindId, setKindId] = useState(() => localStorage.getItem('homeKind') || 'all');
   const kind = KINDS.find(item => item.id === kindId) || KINDS[0];
   const chooseKind = (id) => {
@@ -296,11 +314,12 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
     return songs
       .filter(song => inTag(song, selectedTagId) && matchesQuery(song))
       .filter(kind.includes)
+      .filter(song => HAVING.every(item => !having.includes(item.id) || item.has(song)))
       .filter(song => level === 'all' || commonnessOf(song)?.id === level)
       .sort((a, b) => (SORTS[sortKey] || SORTS.opened).compare(a, b, tally, opened));
     // inTag reads the groups, which follow the tags
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [songs, search, selectedTagId, sortKey, kind, level, tagsById, tally, opened, subgroupsOf]);
+  }, [songs, search, selectedTagId, sortKey, kind, level, having, tagsById, tally, opened, subgroupsOf]);
 
   // The player can only play what has a backing track; the rest are counted
   // at the foot of the queue rather than sitting in it as dead ends
@@ -766,8 +785,9 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
 
           <Box className="home-row-break" style={{ display: 'none' }} />
 
-          <Box className="home-search" style={{ flex: 1, minWidth: 0, maxWidth: 420 }}>
+          <Flex className="home-search" gap="2" style={{ flex: 1, minWidth: 0, maxWidth: 420 }}>
             <TextField.Root
+              style={{ flex: 1, minWidth: 0 }}
               size="3"
               placeholder="Search"
               aria-label="Search songs, artists and tags"
@@ -785,7 +805,38 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
                 </TextField.Slot>
               )}
             </TextField.Root>
-          </Box>
+            <DropdownMenu.Root>
+              <DropdownMenu.Trigger>
+                <IconButton
+                  size="3"
+                  className="home-filter"
+                  variant={having.length ? 'solid' : 'soft'}
+                  color={having.length ? undefined : 'gray'}
+                  aria-label={having.length ? `Filter: ${having.length} on` : 'Filter by what a song has'}
+                >
+                  <Icon name="filter" />
+                </IconButton>
+              </DropdownMenu.Trigger>
+              <DropdownMenu.Content size="2" align="end" className="home-filter-menu">
+                <DropdownMenu.Label>Only songs with</DropdownMenu.Label>
+                {HAVING.map(item => (
+                  <DropdownMenu.CheckboxItem
+                    key={item.id}
+                    checked={having.includes(item.id)}
+                    onSelect={(event) => { event.preventDefault(); toggleHaving(item.id); }}
+                  >
+                    {item.label}
+                  </DropdownMenu.CheckboxItem>
+                ))}
+                {having.length > 0 && (
+                  <>
+                    <DropdownMenu.Separator />
+                    <DropdownMenu.Item onSelect={() => setHaving([])}>Clear</DropdownMenu.Item>
+                  </>
+                )}
+              </DropdownMenu.Content>
+            </DropdownMenu.Root>
+          </Flex>
 
           <Box className="home-sort">
             <Select.Root value={sortKey} onValueChange={changeSort} size="3">
@@ -903,6 +954,15 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
               ))}
             </ControlRow>
           </div>
+          {having.length > 0 && (
+            <div className="home-having" role="group" aria-label="Only songs with">
+              {HAVING.filter(item => having.includes(item.id)).map(item => (
+                <ControlButton key={item.id} onClick={() => toggleHaving(item.id)} aria-label={`Stop filtering by ${item.label}`}>
+                  {item.label} <span aria-hidden="true">✕</span>
+                </ControlButton>
+              ))}
+            </div>
+          )}
           <Flex align="center" justify="between" mb="4" gap="3" wrap="wrap">
             <Heading size="3" color="gray" weight="medium">
               {selectedTagId === 'all'
@@ -929,9 +989,9 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
           {visibleSongs.length === 0 ? (
             <Flex direction="column" align="center" gap="2" py="9">
               <Text size="3" color="gray">
-                {search ? `Nothing matches “${search}”` : level !== 'all' ? 'Nothing at this level here' : kind.id === 'tunes' ? 'No tunes without words here yet' : 'No songs here yet'}
+                {search ? `Nothing matches “${search}”` : having.length ? 'Nothing here has all of that' : level !== 'all' ? 'Nothing at this level here' : kind.id === 'tunes' ? 'No tunes without words here yet' : 'No songs here yet'}
               </Text>
-              {!search && level === 'all' && kind.id !== 'tunes' && (
+              {!search && !having.length && level === 'all' && kind.id !== 'tunes' && (
                 <Button variant="soft" onClick={openNewSong}>Add your first song</Button>
               )}
             </Flex>
@@ -1262,6 +1322,10 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
         .home-list-row .home-status { width: 108px; }
         .home-kinds { max-width: 420px; margin-bottom: 16px; }
         .home-kinds .ctl-button { flex: 1; }
+        .home-having { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+        .home-having .ctl-button { padding: 0 14px; gap: 8px; }
+        .home-search .home-filter { width: 44px; height: 44px; flex: none; }
+        .home-filter-menu .rt-BaseMenuItem { height: 44px; }
         /* Rows off the screen are not laid out, so a thousand tunes scroll like ten */
         .home-song { content-visibility: auto; contain-intrinsic-size: auto 64px; }
         .home-heading-end .rt-Button, .home-heading-end .rt-SelectTrigger { height: 44px; }
