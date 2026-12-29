@@ -1841,6 +1841,7 @@ export default function TextMemorisationApp({ initialText = '', isGuest = false,
                   {/* Music Tab Content */}
                   {currentTab === 'music' && (
                     <ScorePage
+                      view={scoreView}
                       scrollerRef={scoreView.scrollerRef}
                       sheetRef={scoreView.sheetRef}
                       error={scoreView.error}

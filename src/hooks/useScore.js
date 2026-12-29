@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { OpenSheetMusicDisplay } from 'opensheetmusicdisplay';
-import AudioPlayer from 'osmd-audio-player';
 import { scoreXml, transposeMusicXml } from '../utils/transposeXml';
 import { leadSheetXml } from '../utils/leadSheet';
-import { FiddlePlayer, fiddleContext } from '../utils/fiddle';
+import { audioContext, loadFiddle } from '../utils/fiddle';
+import { TunePlayer, layOut } from '../utils/tunePlayer';
 
 //
 // A MusicXML score on screen as a lead sheet: drawn, zoomed, and played.
@@ -55,35 +55,12 @@ const nearestMeasure = (osmd, x, y) => {
   return best;
 };
 
-/** Stop and stand before the first note, ready to sound it without a pause */
-const rewind = (player) => {
-  // The player loses track of its own timer when it stops
-  clearInterval(player.scheduler.schedulerIntervalHandle);
-  player.stop();
-  player.scheduler.setIterationStep(0);
-};
-
-/**
- * Play from where the player stands. Left to its own timer it looks for the
- * first note up to a fifth of a second late, which puts that note out of time.
- */
-const start = async (player) => {
-  await player.play();
-  if (player.state === 'PLAYING') player.scheduler.scheduleIterationStep();
-};
-
 export function useScore({ score, scoreKey, isShown, transpose, screenKind, onPlay }) {
   const scrollerRef = useRef(null);
   const sheetRef = useRef(null);
   const osmdRef = useRef(null);
   const playerRef = useRef(null);
   const pinchRef = useRef(null);
-  // The moment in the music each step of the player falls on
-  const stepTimesRef = useRef([]);
-  // The playhead already stands on the next note to be played, so the
-  // player's first move on from it has to be let go by
-  const isCursorAheadRef = useRef(false);
-  const endTimerRef = useRef(0);
   // Which bar was being looked at, so a redraw in another key or without the
   // tab comes back to it
   const placeRef = useRef(null);
@@ -95,9 +72,20 @@ export function useScore({ score, scoreKey, isShown, transpose, screenKind, onPl
   const [error, setError] = useState('');
   const [tempo, setTempoState] = useState(null);
   const [writtenTempo, setWrittenTempo] = useState(null);
+  const [hasClick, setHasClick] = useState(() => localStorage.getItem('scoreMetronome') === 'on');
+  // Repeating goes round the bars between two handles, which start out at
+  // either end of the tune. No range is the whole of it.
   const [isRepeatOn, setIsRepeatOn] = useState(false);
-  const isRepeatOnRef = useRef(false);
-  isRepeatOnRef.current = isRepeatOn;
+  const [chosen, setChosen] = useState(null); // { scoreKey, from, to }
+  const [bars, setBars] = useState([]);
+  const [isStretching, setIsStretching] = useState(false);
+  const lastBar = bars.length ? bars[bars.length - 1].index : 0;
+  const range = chosen?.scoreKey === scoreKey && chosen.to <= lastBar ? chosen : null;
+  const loop = isRepeatOn && bars.length ? { from: range?.from ?? 0, to: range?.to ?? lastBar } : null;
+  const loopRef = useRef(null);
+  loopRef.current = loop;
+  const hasClickRef = useRef(false);
+  hasClickRef.current = hasClick;
   // A lead sheet is the tune and its chords, so tab waits to be asked for
   const [hasTab, setHasTab] = useState(false);
   const [isTabShown, setIsTabShown] = useState(() => localStorage.getItem('scoreTab') === 'shown');
@@ -122,6 +110,7 @@ export function useScore({ score, scoreKey, isShown, transpose, screenKind, onPl
     setError('');
     setIsReady(false);
     setIsPlaying(false);
+    setBars([]);
 
     const osmd = new OpenSheetMusicDisplay(sheet, {
       autoResize: true,
@@ -137,6 +126,10 @@ export function useScore({ score, scoreKey, isShown, transpose, screenKind, onPl
       drawTimeSignatures: true,
       cursorsOptions: [{ type: 1, color: '#e5484d', alpha: 1, follow: false }]
     });
+
+    // Wherever a redraw comes from, the handles have to follow the bars
+    const draw = osmd.render.bind(osmd);
+    osmd.render = () => { draw(); if (!isStale) setBars(measureBoxes(osmd)); };
 
     const load = async () => {
       try {
@@ -168,68 +161,24 @@ export function useScore({ score, scoreKey, isShown, transpose, screenKind, onPl
 
       // The sound comes after, and without it the music can still be read
       try {
-        const fiddle = new FiddlePlayer();
-        player = new AudioPlayer(fiddleContext(), fiddle);
-        // Every part is the fiddle's, whatever the file asks for
-        osmd.Sheet.Instruments.forEach(part => { part.MidiInstrumentId = fiddle.instruments[0].midiId; });
-        await player.loadScore(osmd);
+        const fiddle = await loadFiddle();
         if (isStale) return;
-        player.scheduler.stepQueue.sort();
-        fiddle.prepare(player.scheduler.stepQueue.steps);
-
         // Every redraw makes a new cursor in the old one's place, so it is
         // looked up each time rather than kept
         osmd.EngravingRules.RestoreCursorAfterRerender = true;
-        player.cursor = {
-          show: () => osmd.cursor.show(),
-          hide: () => osmd.cursor.hide(),
-          reset: () => { isCursorAheadRef.current = false; osmd.cursor.reset(); },
-          next: () => {
-            if (isCursorAheadRef.current) { isCursorAheadRef.current = false; return; }
-            osmd.cursor.next();
-          },
-          get Iterator() { return osmd.cursor.Iterator; }
-        };
-
-        const times = [];
-        const walker = osmd.cursor.Iterator.clone();
-        while (!walker.EndReached) {
-          times.push(walker.CurrentSourceTimestamp.RealValue);
-          walker.moveToNextVisibleVoiceEntry(false);
-        }
-        stepTimesRef.current = times;
-        const lastMeasure = osmd.Sheet.SourceMeasures[osmd.Sheet.SourceMeasures.length - 1];
-        const lastLength = Math.max(0, lastMeasure.AbsoluteTimestamp.RealValue + lastMeasure.Duration.RealValue - times[times.length - 1]);
-
-        const finish = () => {
-          clearTimeout(endTimerRef.current);
-          if (isStale || player.state !== 'PLAYING') return;
-          rewind(player);
-          if (isRepeatOnRef.current) {
-            scrollerRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
-            start(player);
-          } else {
-            setIsPlaying(false);
-          }
-        };
-
-        player.on('iteration', () => {
-          if (isStale || player.state !== 'PLAYING') return;
-          keepCursorInView();
-          // The player never says when it has finished. Its last step is the
-          // end of the last note; the timer is there in case that is missed.
-          clearTimeout(endTimerRef.current);
-          const count = player.scheduler.stepQueue.steps.length;
-          if (player.currentIterationStep >= count) finish();
-          else if (player.scheduler.stepQueueIndex >= count) {
-            endTimerRef.current = setTimeout(finish, lastLength * player.wholeNoteLength + 500);
-          }
+        const bpm = Math.round((osmd.Sheet.HasBPMInfo && osmd.Sheet.DefaultStartTempoInBpm) || 100);
+        player = new TunePlayer({
+          audio: audioContext(),
+          fiddle,
+          timeline: layOut(osmd),
+          bpm,
+          onStep: (step) => { if (!isStale) { pointAt(player, step); keepCursorInView(); } },
+          onEnd: () => { if (!isStale) { osmd.cursor.hide(); setIsPlaying(false); } }
         });
-
-        const bpm = Math.round(player.playbackSettings.bpm);
+        player.hasClick = hasClickRef.current;
+        player.setLoop(loopRef.current);
         setWrittenTempo(bpm);
         setTempoState(bpm);
-        player.scheduler.setIterationStep(0);
         playerRef.current = player;
         setIsReady(true);
       } catch (cause) {
@@ -240,12 +189,8 @@ export function useScore({ score, scoreKey, isShown, transpose, screenKind, onPl
 
     return () => {
       isStale = true;
-      clearTimeout(endTimerRef.current);
       osmd.setOptions({ autoResize: false });
-      if (player) {
-        clearInterval(player.scheduler?.schedulerIntervalHandle);
-        if (player.state === 'PLAYING') player.pause();
-      }
+      if (player?.isPlaying) player.pause();
       const view = scrollerRef.current?.getBoundingClientRect();
       if (view && osmdRef.current === osmd) {
         const top = sheet.getBoundingClientRect().top;
@@ -258,6 +203,21 @@ export function useScore({ score, scoreKey, isShown, transpose, screenKind, onPl
     // scoreKey stands for score, which is a new object every render
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isShown, scoreKey, transpose, isTabShown]);
+
+  /** Stand the playhead on a step of the tune */
+  const pointAt = (player, step) => {
+    const cursor = osmdRef.current?.cursor;
+    const place = player.timeline.steps[step];
+    if (!cursor || !place) return;
+    cursor.iterator = place.iterator;
+    cursor.show();
+  };
+
+  const loopFrom = loop?.from;
+  const loopTo = loop?.to;
+  useEffect(() => {
+    playerRef.current?.setLoop(loopFrom === undefined ? null : { from: loopFrom, to: loopTo });
+  }, [loopFrom, loopTo, isReady]);
 
   /** Scroll on when the playhead reaches a line that is not comfortably in view */
   const keepCursorInView = () => {
@@ -290,6 +250,7 @@ export function useScore({ score, scoreKey, isShown, transpose, screenKind, onPl
     };
     sheet.style.transformOrigin = `${x}px ${y}px`;
     sheet.style.willChange = 'transform';
+    setIsStretching(true);
     return true;
   }, []);
 
@@ -309,6 +270,7 @@ export function useScore({ score, scoreKey, isShown, transpose, screenKind, onPl
     const sheet = sheetRef.current;
     const osmd = osmdRef.current;
     pinchRef.current = null;
+    setIsStretching(false);
     if (!pinch || !sheet) return;
     sheet.style.transform = '';
     sheet.style.willChange = '';
@@ -404,8 +366,7 @@ export function useScore({ score, scoreKey, isShown, transpose, screenKind, onPl
     onPlayRef.current?.();
     setIsPlaying(true);
     try {
-      await start(player);
-      keepCursorInView();
+      await player.play();
     } catch (cause) {
       console.error('Error playing music:', cause);
       setIsPlaying(false);
@@ -413,20 +374,38 @@ export function useScore({ score, scoreKey, isShown, transpose, screenKind, onPl
   };
 
   const pause = useCallback(() => {
-    clearTimeout(endTimerRef.current);
-    if (playerRef.current?.state === 'PLAYING') playerRef.current.pause();
+    if (playerRef.current?.isPlaying) playerRef.current.pause();
     setIsPlaying(false);
   }, []);
 
-  /** Back to the first note, and on playing from there if it was playing */
+  /** Back to the first note, or the first of the loop, and on playing if it was */
   const toStart = () => {
     const player = playerRef.current;
     if (!player) return;
-    const wasPlaying = player.state === 'PLAYING';
-    clearTimeout(endTimerRef.current);
-    rewind(player);
-    scrollerRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
-    if (wasPlaying) play();
+    const step = player.firstStep();
+    player.goTo(step);
+    pointAt(player, step);
+    if (step === 0) scrollerRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+    else keepCursorInView();
+  };
+
+  const toggleClick = () => {
+    const next = !hasClick;
+    localStorage.setItem('scoreMetronome', next ? 'on' : 'off');
+    setHasClick(next);
+    if (playerRef.current) playerRef.current.hasClick = next;
+  };
+
+  /** The bar under a point on the screen, for a handle being dragged */
+  const barAt = (clientX, clientY) => {
+    const sheet = sheetRef.current;
+    if (!sheet || !osmdRef.current) return null;
+    const box = sheet.getBoundingClientRect();
+    return nearestMeasure(osmdRef.current, clientX - box.left, clientY - box.top)?.index ?? null;
+  };
+  const setLoopRange = (next) => {
+    const isWhole = !next || (next.from <= 0 && next.to >= lastBar);
+    setChosen(isWhole ? null : { scoreKey, from: next.from, to: next.to });
   };
 
   const toggleTab = () => {
@@ -459,25 +438,18 @@ export function useScore({ score, scoreKey, isShown, transpose, screenKind, onPl
       }
     }));
     if (!nearest) return;
-    const step = stepTimesRef.current.findIndex(time => Math.abs(time - nearest.time) < 1e-4);
+    const step = player.stepAt(nearest.time * 4);
     if (step < 0) return;
-
-    const wasPlaying = player.state === 'PLAYING';
-    clearTimeout(endTimerRef.current);
-    isCursorAheadRef.current = false;
-    player.jumpToStep(step);
-    // Left to itself the player goes on from the note after
-    player.scheduler.setIterationStep(step);
-    isCursorAheadRef.current = step > 0;
-    osmd.cursor.show();
-    if (wasPlaying) play();
+    player.goTo(step);
+    pointAt(player, step);
   };
 
   return {
     scrollerRef, sheetRef, error, isReady, isPlaying,
     play, pause, toStart, goToPoint,
     tempo, writtenTempo, setTempo,
-    isRepeatOn, setIsRepeatOn, hasTab, isTabShown, toggleTab,
+    isRepeatOn, setIsRepeatOn, hasClick, toggleClick,
+    bars, isStretching, loop, isLoopNarrowed: Boolean(loop && range), setLoopRange, barAt, hasTab, isTabShown, toggleTab,
     zoom, naturalZoom, slideZoom, commitZoom: letGo, zoomTo
   };
 }

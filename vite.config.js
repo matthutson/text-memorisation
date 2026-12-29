@@ -15,6 +15,16 @@ export default defineConfig({
         // Runtime caching for external resources
         runtimeCaching: [
           {
+            // The fiddle that plays the sheet music
+            urlPattern: ({ sameOrigin, url }) => sameOrigin && url.pathname.startsWith('/fiddle/'),
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'fiddle-cache',
+              expiration: { maxEntries: 20 },
+              cacheableResponse: { statuses: [200] }
+            }
+          },
+          {
             // Cache Supabase API responses (stale-while-revalidate)
             urlPattern: /^https:\/\/.*\.supabase\.co\/rest\/v1\/.*/i,
             handler: 'StaleWhileRevalidate',
