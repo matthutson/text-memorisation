@@ -1,11 +1,11 @@
 // How commonly a tune is played at sessions, most to least. This replaced the
 // new / learning / learned marks; those are still on the songs, just not shown.
 export const COMMONNESS = [
-  { id: 'standard', label: 'Standard', bars: 5, hint: 'Nearly everyone knows it' },
+  { id: 'standard', label: 'Standard', bars: 5, hint: 'Heard at most sessions, so a good one to have' },
   { id: 'common', label: 'Common', bars: 4, hint: 'Comes up often' },
-  { id: 'familiar', label: 'Familiar', bars: 3, hint: 'Known, but not played every time' },
-  { id: 'niche', label: 'Niche', bars: 2, hint: 'A few people will know it' },
-  { id: 'rare', label: 'Rare', bars: 1, hint: 'You would be teaching it' }
+  { id: 'familiar', label: 'Familiar', bars: 3, hint: 'Turns up now and then' },
+  { id: 'niche', label: 'Niche', bars: 2, hint: 'A few people may join you' },
+  { id: 'rare', label: 'Rare', bars: 1, hint: 'A chance to bring something new' }
 ];
 
 /** "Don’t Think Twice" and "Dont think twice" are the same song */

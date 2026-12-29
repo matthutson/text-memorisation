@@ -15,6 +15,8 @@ import { TunePlayer, layOut } from '../utils/tunePlayer';
 // bar that was under the fingers is still under them.
 //
 
+export const MIN_TEMPO = 20;
+export const MAX_TEMPO = 240;
 export const MIN_ZOOM = 0.35;
 export const MAX_ZOOM = 2;
 // Small enough on a phone for two or three bars to a line
@@ -70,8 +72,11 @@ export function useScore({ score, scoreKey, isShown, transpose, screenKind, onPl
   const [isPlaying, setIsPlaying] = useState(false);
   const [isReady, setIsReady] = useState(false);
   const [error, setError] = useState('');
+  // Speeds are in beats a minute, a beat being what the metronome clicks: two
+  // to a bar of a jig or of cut time, however the score counts it
   const [tempo, setTempoState] = useState(null);
   const [writtenTempo, setWrittenTempo] = useState(null);
+  const beatRef = useRef(1); // in quarter notes, which the player counts in
   const [hasClick, setHasClick] = useState(() => localStorage.getItem('scoreMetronome') === 'on');
   // Repeating goes round the bars between two handles, which start out at
   // either end of the tune. No range is the whole of it.
@@ -153,7 +158,7 @@ export function useScore({ score, scoreKey, isShown, transpose, screenKind, onPl
         }
       } catch (cause) {
         console.error('Error loading music notation:', cause);
-        if (!isStale) setError(`Could not open this score: ${cause.message}`);
+        if (!isStale) setError(`This sheet music couldn’t be opened. The file may be damaged. (${cause.message})`);
         return;
       } finally {
         if (objectUrl) URL.revokeObjectURL(objectUrl);
@@ -177,8 +182,9 @@ export function useScore({ score, scoreKey, isShown, transpose, screenKind, onPl
         });
         player.hasClick = hasClickRef.current;
         player.setLoop(loopRef.current);
-        setWrittenTempo(bpm);
-        setTempoState(bpm);
+        beatRef.current = player.timeline.beats[0]?.length || 1;
+        setWrittenTempo(Math.round(bpm / beatRef.current));
+        setTempoState(Math.round(bpm / beatRef.current));
         playerRef.current = player;
         setIsReady(true);
       } catch (cause) {
@@ -414,8 +420,8 @@ export function useScore({ score, scoreKey, isShown, transpose, screenKind, onPl
   };
 
   const setTempo = (bpm) => {
-    const next = Math.min(300, Math.max(20, bpm));
-    playerRef.current?.setBpm(next);
+    const next = Math.min(MAX_TEMPO, Math.max(MIN_TEMPO, Math.round(bpm)));
+    playerRef.current?.setBpm(next * beatRef.current);
     setTempoState(next);
   };
 

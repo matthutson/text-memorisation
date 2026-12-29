@@ -583,7 +583,7 @@ export default function SongPlayer({
                   ? `Keep the loop a whole number of beats long at ${bpm} BPM`
                   : 'Set the metronome tempo to snap the loop to the beat'}
                 disabled={!(bpm > 0)}
-              >Snap</ControlButton>
+              >On the beat</ControlButton>
               <ControlButton onClick={clearLoop} disabled={loopA === null} title="Clear the loop" aria-label="Clear the loop"><Glyph name="cross" size={18} /></ControlButton>
               <span className="player-advanced">
                 <ControlButton onClick={() => nudge(-step)} title={stepLabel('earlier')} aria-label={stepLabel('earlier')}><Glyph name="arrowLeft" /></ControlButton>

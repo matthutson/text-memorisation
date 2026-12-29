@@ -8,6 +8,8 @@ import SessionPage from './components/SessionPage';
 import { getText, getCachedTags } from './utils/storage';
 import { isSignedIn, onAuthChange } from './utils/db';
 import { markOpened } from './utils/recentlyOpened';
+import './components/controls.css';
+import './components/sessions.css';
 
 class ErrorBoundary extends React.Component {
   constructor(props) {
@@ -27,9 +29,12 @@ class ErrorBoundary extends React.Component {
   render() {
     if (this.state.hasError) {
       return (
-        <div style={{ padding: '20px', color: 'red' }}>
-          <h1>Something went wrong.</h1>
-          <details style={{ whiteSpace: 'pre-wrap' }}>
+        <div className="ses-main">
+          <h1 className="ses-name">That’s our mistake, not yours</h1>
+          <p className="ses-text" style={{ margin: '12px 0 20px' }}>This page stopped working. Your songs are safe.</p>
+          <a className="ctl-button is-on" style={{ textDecoration: 'none', padding: '0 20px' }} href="/">Back to the songs</a>
+          <details style={{ whiteSpace: 'pre-wrap', marginTop: 32 }}>
+            <summary>What the computer said</summary>
             {this.state.error && this.state.error.toString()}
             <br />
             {this.state.errorInfo && this.state.errorInfo.componentStack}
@@ -229,10 +234,10 @@ function App() {
       <div className={`min-h-screen flex items-center justify-center transition-colors ${isDarkMode ? 'bg-gray-900' : 'bg-gray-50'}`}>
         <div className="text-center">
           <h1 className={`text-4xl font-bold mb-4 transition-colors ${isDarkMode ? 'text-blue-400' : 'text-blue-600'}`}>
-            THE REPETOIRE
+            THE FOLK
           </h1>
           <p className={`text-lg transition-colors ${isDarkMode ? 'text-gray-400' : 'text-gray-600'}`}>
-            Loading...
+            Getting the tunes out…
           </p>
         </div>
       </div>
@@ -244,7 +249,7 @@ function App() {
       <div className={`min-h-screen flex items-center justify-center transition-colors ${isDarkMode ? 'bg-gray-900' : 'bg-gray-50'}`}>
         <div className="text-center">
           <h1 className={`text-2xl font-bold mb-4 transition-colors ${isDarkMode ? 'text-white' : 'text-black'}`}>
-            Song not found
+            That one isn’t here any more
           </h1>
           <button
             onClick={() => navigate('/', { replace: true })}
@@ -253,7 +258,7 @@ function App() {
               : 'bg-blue-600 text-white hover:bg-blue-700'
               }`}
           >
-            Back to home
+            Back to the songs
           </button>
         </div>
       </div>

@@ -64,11 +64,14 @@ export default function SessionsPage({ isGuest, onOpen, onBack, onViewAsGuest })
       </PageBar>
       <main className="ses-main">
         {!isGuest && isLocal && (
-          <p className="ses-note">Sessions are saved on this device only until the database has been updated.</p>
+          <p className="ses-note">For now, sessions are kept on this device only.</p>
         )}
+        <p className="ses-muted">
+          A session is people meeting to play tunes and songs together, usually in a pub and usually from memory. Coming only to listen is part of it.
+        </p>
         {sessions.length === 0 && (
           <div className="ses-empty">
-            <p className="ses-text">{isGuest ? 'No sessions yet.' : 'A session holds its own songs, house rules and etiquette.'}</p>
+            <p className="ses-text">{isGuest ? 'No sessions yet.' : 'Keep a page for each session you go to: what gets played there, how it runs, and what a newcomer would want to know.'}</p>
             {!isGuest && (
               <ControlButton isOn disabled={isCreating} onClick={() => create(brixtonHill())}>Start with Brixton Hill session</ControlButton>
             )}

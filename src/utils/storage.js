@@ -1,5 +1,6 @@
 // Storage utility for managing texts and folders in Supabase
 import { db, pb, resolveTrackUrl, POCKETBASE_URL } from './db';
+import { reworded } from '../data/sessionChoices';
 
 // ---- Local cache helpers ----
 const CACHE_PREFIX = 'cache_';
@@ -652,7 +653,7 @@ let hasSessions = null;
 const mapSession = (row) => ({
   id: row.id,
   name: row.name,
-  details: row.details || {},
+  details: reworded(row.details || {}),
   sets: Array.isArray(row.sets) ? row.sets : [],
   createdAt: row.created_at
 });

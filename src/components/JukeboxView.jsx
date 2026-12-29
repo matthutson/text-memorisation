@@ -279,7 +279,7 @@ export default function JukeboxView({
             Up next
           </Text>
           <Flex direction="column" gap="1">
-            {upNext.length === 0 && <Text size="2" color="gray">Nothing else in this folder.</Text>}
+            {upNext.length === 0 && <Text size="2" color="gray">Nothing else to play here.</Text>}
             {upNext.map(song => (
               <Flex
                 key={song.id}

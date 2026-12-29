@@ -56,7 +56,7 @@ export default function SessionForm({ session, onSave, onCancel, onDelete }) {
         <section>
           <h2>The basics</h2>
           <Input label="Name" value={name} onChange={event => setName(event.target.value)} />
-          <Input label="Flavour" rows={2} placeholder="What gets played: traditions, styles, moods" {...text('flavour')} />
+          <Input label="What it’s like" rows={2} placeholder="What gets played: traditions, styles, moods" {...text('flavour')} />
           <Input label="When" placeholder="Every other Tuesday, 7.30 to 10.30" {...text('when')} />
           <Input label="Where" placeholder="Pub and street" {...text('venue')} />
           <Input label="Run by" {...text('host')} />
@@ -74,7 +74,7 @@ export default function SessionForm({ session, onSave, onCancel, onDelete }) {
           <h2>Etiquette</h2>
           <Input label="Do, one to a line" rows={6} value={dos} onChange={event => setDos(event.target.value)} />
           <Input label="Don’t, one to a line" rows={6} value={donts} onChange={event => setDonts(event.target.value)} />
-          <Input label="Beginners’ advice" rows={5} {...text('beginners')} />
+          <Input label="For anyone new to sessions" rows={5} {...text('beginners')} />
         </section>
         <section>
           <h2>Getting there</h2>

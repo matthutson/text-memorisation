@@ -103,7 +103,7 @@ const StemPlayerWrapper = ({ stems = [], setStems, textId, youtubeUrl = '', onSt
         // Validate textId exists
         if (!textId) {
             console.error('[StemPlayerWrapper] Cannot upload: textId is undefined');
-            alert('Error: Cannot upload stems - text ID is missing. Please make sure you have saved this text first.');
+            alert('Save this song first, then add its tracks.');
             event.target.value = '';
             return;
         }
@@ -136,20 +136,7 @@ const StemPlayerWrapper = ({ stems = [], setStems, textId, youtubeUrl = '', onSt
                     console.error('[StemPlayerWrapper] Upload error for', file.name, ':', error);
                     console.error('[StemPlayerWrapper] Error details:', JSON.stringify(error, null, 2));
 
-                    let errorMessage = `Failed to upload ${file.name}: ${error.message}`;
-
-                    // Provide specific guidance based on error type
-                    if (error.message?.includes('new row violates row-level security policy') ||
-                        error.message?.includes('permission') ||
-                        error.message?.includes('policy')) {
-                        errorMessage += '\n\nPossible issue: Storage bucket permissions are not configured correctly.';
-                        errorMessage += '\nPlease check your Supabase storage bucket policies.';
-                    } else if (error.message?.includes('not found') || error.message?.includes('does not exist')) {
-                        errorMessage += '\n\nThe "stems" bucket does not exist.';
-                        errorMessage += '\nPlease create it in your Supabase dashboard (Storage > New bucket > Name: stems, Public: ON).';
-                    }
-
-                    alert(errorMessage);
+                    alert(`${file.name} couldn’t be added. Check the connection and try again.`);
                     continue;
                 }
 
@@ -193,7 +180,7 @@ const StemPlayerWrapper = ({ stems = [], setStems, textId, youtubeUrl = '', onSt
         } catch (error) {
             console.error('[StemPlayerWrapper] Error processing uploads:', error);
             console.error('[StemPlayerWrapper] Error stack:', error.stack);
-            alert('An error occurred while uploading files. Check console for details.');
+            alert('Those files couldn’t be added. Check the connection and try again.');
         } finally {
             setIsUploading(false);
             // Reset file input
@@ -249,12 +236,12 @@ const StemPlayerWrapper = ({ stems = [], setStems, textId, youtubeUrl = '', onSt
             setJob(await queueBackingTrack(textId, url));
         } catch (error) {
             console.error('[StemPlayerWrapper] Could not queue the fetch:', error);
-            setFetchError('Could not queue the fetch. If this database has not had the backing track jobs migration run, apply that section of supabase-schema.sql.');
+            setFetchError('That couldn’t be asked for. Check the connection and try again.');
         }
     };
 
     const handleClearStems = async () => {
-        if (window.confirm('Are you sure you want to remove all stems? This will delete the files permanently.')) {
+        if (window.confirm('Remove every track from this song? The files are deleted for good.')) {
             setIsUploading(true);
             try {
                 // Delete files from storage
@@ -325,7 +312,7 @@ const StemPlayerWrapper = ({ stems = [], setStems, textId, youtubeUrl = '', onSt
                     </Flex>
                     {job.status === 'queued' && (
                         <Text as="div" size="1" color="gray" mt="1">
-                            Waiting for the fetcher on your machine. Start it with npm run fetch-songs.
+                            Waiting for the computer at home to pick this up. If it’s on and nothing happens, the fetcher needs starting there: npm run fetch-songs.
                         </Text>
                     )}
                 </Box>
@@ -344,7 +331,7 @@ const StemPlayerWrapper = ({ stems = [], setStems, textId, youtubeUrl = '', onSt
             <Box px={{ initial: '3', sm: '4' }} pb="2">
                 {stems.length === 0 && !isUploading && (
                     <Text as="div" size="1" color="gray">
-                        No tracks yet. Add an audio file, split one, or fetch a link.
+                        No tracks yet. Add a recording and it can be split, so you can turn the singing or the instruments up and down.
                     </Text>
                 )}
 
@@ -448,7 +435,7 @@ const StemPlayerWrapper = ({ stems = [], setStems, textId, youtubeUrl = '', onSt
                         <Flex align="center" gap="2" mb="1">
                             <Text size="1" weight="medium">From a file</Text>
                             <Badge color={minutesLeft === null ? 'gray' : 'blue'} variant="soft" radius="full">
-                                {minutesLeft === null ? 'LALAL.AI not set up' : `LALAL.AI · ${Math.round(minutesLeft)} min left`}
+                                {minutesLeft === null ? 'Not set up yet' : `${Math.round(minutesLeft)} minutes left`}
                             </Badge>
                         </Flex>
                         <Button size="2" variant="soft" disabled={!!splitProgress || isUploading} asChild>
@@ -479,7 +466,7 @@ const StemPlayerWrapper = ({ stems = [], setStems, textId, youtubeUrl = '', onSt
                     <Box>
                         <Flex align="center" gap="2" mb="1">
                             <Text size="1" weight="medium">From a link</Text>
-                            <Badge color="gray" variant="soft" radius="full">StemDeck · your machine</Badge>
+                            <Badge color="gray" variant="soft" radius="full">Done on your computer at home</Badge>
                         </Flex>
                         <Flex gap="2">
                             <TextField.Root

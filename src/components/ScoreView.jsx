@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Dialog, Slider } from '@radix-ui/themes';
 import { ControlButton, ControlRow, Field, Stepper, Tap } from './Controls';
-import { MAX_ZOOM, MIN_ZOOM } from '../hooks/useScore';
+import { MAX_TEMPO, MAX_ZOOM, MIN_TEMPO, MIN_ZOOM } from '../hooks/useScore';
 import { formatSteps } from '../utils/chords';
 import { track } from '../utils/usage';
 import './sessions.css';
@@ -113,19 +113,19 @@ export const ScoreTransport = ({ view }) => {
       <Tap />
     </button>
     <ControlRow>
-      <ControlButton onClick={() => { setTempo(tempo - 5); track('music.tempo', 'slower'); }} disabled={!isReady || tempo <= 20} aria-label="Slower">
+      <ControlButton onClick={() => { setTempo(tempo - 5); track('music.tempo', 'slower'); }} disabled={!isReady || tempo <= MIN_TEMPO} aria-label="Slower">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M5 12h14" /></svg>
       </ControlButton>
       <ControlButton
         className={`ctl-value${tempo !== writtenTempo ? ' is-changed' : ''}`}
         onClick={() => setTempo(writtenTempo)}
         disabled={!isReady}
-        title="Beats a minute. Press for the written tempo"
+        title="Speed, in beats a minute. Press for the written speed"
         aria-label={`Tempo: ${tempo} beats a minute. Back to the written tempo`}
       >
         {tempo ?? '–'}
       </ControlButton>
-      <ControlButton onClick={() => { setTempo(tempo + 5); track('music.tempo', 'faster'); }} disabled={!isReady || tempo >= 300} aria-label="Faster">
+      <ControlButton onClick={() => { setTempo(tempo + 5); track('music.tempo', 'faster'); }} disabled={!isReady || tempo >= MAX_TEMPO} aria-label="Faster">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
       </ControlButton>
     </ControlRow>
@@ -331,7 +331,7 @@ export const ScorePage = ({ view, scrollerRef, sheetRef, error, onPress, title, 
       <div className="score-empty">
         <div>
           <div className="score-title">No tune yet</div>
-          <div className="ctl-note">{isGuest ? 'There is no sheet music for this one.' : 'Add a MusicXML file (.xml, .musicxml or .mxl) to read and play it here.'}</div>
+          <div className="ctl-note">{isGuest ? 'There is no sheet music for this one.' : 'Add its sheet music to read and play it here. The file is called MusicXML (.xml, .musicxml or .mxl), and most music apps can save one.'}</div>
         </div>
         {isGuest
           ? <ControlButton onClick={onOrigins}>Origins</ControlButton>

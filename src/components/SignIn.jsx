@@ -20,9 +20,9 @@ export default function SignIn({ onSignedIn }) {
     } catch (failure) {
       const status = failure?.status;
       setError(
-        status === 400 ? 'That name and password do not match.'
-          : status === 0 || !status ? 'Could not reach the song database. Is the home server on?'
-            : `Could not sign in (${failure.message}).`
+        status === 400 ? 'That name and password don’t match. Have another go.'
+          : status === 0 || !status ? 'The songs can’t be reached just now. Check your connection, then that the computer they are kept on is switched on.'
+            : `That didn’t work, and it wasn’t you: ${failure.message}`
       );
     } finally {
       setIsBusy(false);

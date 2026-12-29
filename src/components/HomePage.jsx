@@ -31,6 +31,7 @@ import {
   getCachedTags,
   getCachedTexts,
   queueBackingTrack,
+  addScore,
   saveSongFacts
 } from '../utils/storage';
 import QuillEditor from './QuillEditor';
@@ -171,8 +172,12 @@ const emptyDraft = {
   soundsliceUrl: '',
   content: '',
   tagIds: [],
+  scoreFiles: [],
   fetchBackingTrack: false
 };
+
+// An emptied editor still holds a blank paragraph, which is not words
+const wordsIn = (html) => (html.replace(/<[^>]+>|&nbsp;/g, '').trim() ? html : '');
 
 const isYouTubeLink = (url) => /(?:youtube\.com\/watch|youtu\.be\/|youtube\.com\/shorts)/.test(url || '');
 
@@ -236,6 +241,7 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
   const [draft, setDraft] = useState(emptyDraft);
   const [editingSong, setEditingSong] = useState(null);
   const [isSongDialogOpen, setIsSongDialogOpen] = useState(false);
+  const [isSavingSong, setIsSavingSong] = useState(false);
 
   const [tagDialog, setTagDialog] = useState(null); // { mode: 'new' | 'edit', id, name }
 
@@ -361,13 +367,28 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
       soundsliceUrl: song.soundsliceUrl || '',
       content: song.content || '',
       tagIds: song.tagIds || [],
+      scoreFiles: [],
       fetchBackingTrack: false
     });
     setIsSongDialogOpen(true);
   };
 
   const saveSong = async () => {
-    if (!draft.title.trim() || !draft.content.trim()) return;
+    if (!draft.title.trim() || isSavingSong) return;
+    setIsSavingSong(true);
+    try {
+      await keepSong();
+    } catch (error) {
+      console.error('[HomePage] Could not save the song:', error);
+      alert('That couldn’t be saved. Nothing you typed is lost, so check the connection and try again.');
+    } finally {
+      setIsSavingSong(false);
+    }
+  };
+
+  const keepSong = async () => {
+    const content = wordsIn(draft.content);
+    let id = editingSong?.id;
 
     if (editingSong) {
       await updateText(editingSong.id, {
@@ -376,7 +397,7 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
         youtubeUrl: draft.youtubeUrl.trim(),
         ultimateGuitarUrl: draft.ultimateGuitarUrl.trim(),
         soundsliceUrl: draft.soundsliceUrl.trim(),
-        content: draft.content
+        content
       });
       await withTagErrors(() => setTextTags(editingSong.id, draft.tagIds));
       if (draft.fetchBackingTrack && isYouTubeLink(draft.youtubeUrl)) {
@@ -385,16 +406,24 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
     } else {
       const created = await createText({
         title: draft.title.trim(),
-        content: draft.content,
+        content,
         artist: draft.artist.trim(),
         youtubeUrl: draft.youtubeUrl.trim(),
         ultimateGuitarUrl: draft.ultimateGuitarUrl.trim(),
         soundsliceUrl: draft.soundsliceUrl.trim(),
         tagIds: draft.tagIds
       });
+      id = created.id;
       if (draft.fetchBackingTrack && isYouTubeLink(draft.youtubeUrl)) {
         await requestBackingTrack(created.id, draft.youtubeUrl.trim());
       }
+    }
+
+    try {
+      for (const file of draft.scoreFiles) await addScore(id, file);
+    } catch (error) {
+      console.error('[HomePage] Could not save the sheet music:', error);
+      alert('The rest is saved, but the sheet music couldn’t be. Open it and add the file there to try again.');
     }
 
     setIsSongDialogOpen(false);
@@ -409,10 +438,7 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
       await queueBackingTrack(textId, url);
     } catch (error) {
       console.error('[HomePage] Could not queue the backing track:', error);
-      alert(
-        'Saved the song, but could not queue the backing track. If this database has not had ' +
-        'the backing track jobs migration run yet, apply that section of supabase-schema.sql.'
-      );
+      alert('The song is saved, but the backing track couldn’t be asked for. You can try again from the song’s Tracks.');
     }
   };
 
@@ -501,16 +527,13 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
 
   // ---- Tags ----
 
-  // Tag writes need the tags migration; say so plainly rather than failing quietly
+  // Say so when a tag isn't kept, rather than failing quietly
   const withTagErrors = async (action) => {
     try {
       await action();
     } catch (error) {
       console.error('[HomePage] Tag update failed:', error);
-      alert(
-        'Could not save the tag. If this database has not had the tags migration run yet, ' +
-        'apply the tags section of supabase-schema.sql and try again.'
-      );
+      alert('The tag couldn’t be saved. Check the connection and try again.');
     }
   };
 
@@ -557,20 +580,20 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
         <DropdownMenu.Item onSelect={() => openEditSong(song)}>Edit</DropdownMenu.Item>
         <DropdownMenu.Item onSelect={() => openSongInNewTab(song)}>Open in new tab</DropdownMenu.Item>
         <DropdownMenu.Item onSelect={() => setOriginsSong(song)}>Origins</DropdownMenu.Item>
-        <DropdownMenu.Item onSelect={() => printSong(song)}>Print A5 card</DropdownMenu.Item>
+        <DropdownMenu.Item onSelect={() => printSong(song)}>Print a small card (A5)</DropdownMenu.Item>
         {(song.scores || []).length > 0 && (
           <DropdownMenu.Item onSelect={() => downloadTune(song)}>
-            Download MusicXML{song.scores.length > 1 ? ` (${song.scores.length} files)` : ''}
+            Download the sheet music{song.scores.length > 1 ? ` (${song.scores.length} files)` : ''}
           </DropdownMenu.Item>
         )}
         {song.ultimateGuitarUrl && (
           <DropdownMenu.Item asChild>
-            <a href={song.ultimateGuitarUrl} target="_blank" rel="noopener noreferrer">Ultimate Guitar</a>
+            <a href={song.ultimateGuitarUrl} target="_blank" rel="noopener noreferrer">Chords at Ultimate Guitar</a>
           </DropdownMenu.Item>
         )}
         {song.soundsliceUrl && (
           <DropdownMenu.Item asChild>
-            <a href={song.soundsliceUrl} target="_blank" rel="noopener noreferrer">Soundslice</a>
+            <a href={song.soundsliceUrl} target="_blank" rel="noopener noreferrer">Notes at Soundslice</a>
           </DropdownMenu.Item>
         )}
         {tags.length > 0 && (
@@ -811,7 +834,7 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
             <TextField.Root
               style={{ flex: 1, minWidth: 0 }}
               size="3"
-              placeholder="Search"
+              placeholder="Name, person or place"
               aria-label="Search by name, artist, tag or place"
               value={search}
               onChange={(event) => setSearch(event.target.value)}
@@ -872,9 +895,9 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
             </IconButton>
           </Tooltip>
 
-          <Button size="3" className="home-new" onClick={openNewSong} aria-label="New song">
+          <Button size="3" className="home-new" onClick={openNewSong} aria-label="New song or tune">
             <Icon name="plus" size={18} />
-            <span className="home-new-label">New song</span>
+            <span className="home-new-label">New</span>
           </Button>
         </Flex>
       </Box>
@@ -951,10 +974,10 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
           {visibleSongs.length === 0 ? (
             <Flex direction="column" align="center" gap="2" py="9">
               <Text size="3" color="gray">
-                {search ? `Nothing matches “${search}”` : activeFilters.length ? 'Nothing here fits all of those filters' : kind.id === 'tunes' ? 'No tunes without words here yet' : 'No songs here yet'}
+                {search ? `Nothing matches “${search}”` : activeFilters.length ? 'Nothing here fits all of those filters. Try taking one off' : kind.id === 'tunes' ? 'No tunes without words here yet' : 'Nothing here yet'}
               </Text>
               {!search && !activeFilters.length && kind.id !== 'tunes' && (
-                <Button variant="soft" onClick={openNewSong}>Add your first song</Button>
+                <Button variant="soft" onClick={openNewSong}>Add one</Button>
               )}
             </Flex>
           ) : viewMode === 'list' ? (
@@ -1020,7 +1043,7 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
         }}
       >
         <Dialog.Content maxWidth="640px">
-          <Dialog.Title>{editingSong ? 'Edit song' : 'New song'}</Dialog.Title>
+          <Dialog.Title>{editingSong ? `Edit “${editingSong.title}”` : 'New song or tune'}</Dialog.Title>
           <Flex direction="column" gap="3" mt="4">
             <TextField.Root
               size="3"
@@ -1031,14 +1054,14 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
             />
             <TextField.Root
               size="3"
-              placeholder="Artist (optional)"
+              placeholder="Who it’s from (optional)"
               value={draft.artist}
               onChange={(event) => setDraft({ ...draft, artist: event.target.value })}
             />
             <Box>
               <TextField.Root
                 size="3"
-                placeholder="YouTube URL (optional)"
+                placeholder="YouTube link (optional)"
                 value={draft.youtubeUrl}
                 onChange={(event) => setDraft(current => ({
                   ...current,
@@ -1054,20 +1077,20 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
                     checked={draft.fetchBackingTrack}
                     onChange={(event) => setDraft({ ...draft, fetchBackingTrack: event.target.checked })}
                   />
-                  Fetch this track and split it into vocals and backing
+                  Make a backing track from this, with the singing kept separate
                 </Text>
               )}
             </Box>
             <Grid columns={{ initial: '1', sm: '2' }} gap="3">
               <TextField.Root
                 size="3"
-                placeholder="Ultimate Guitar URL"
+                placeholder="Ultimate Guitar link (chords)"
                 value={draft.ultimateGuitarUrl}
                 onChange={(event) => setDraft({ ...draft, ultimateGuitarUrl: event.target.value })}
               />
               <TextField.Root
                 size="3"
-                placeholder="Soundslice URL"
+                placeholder="Soundslice link (notes)"
                 value={draft.soundsliceUrl}
                 onChange={(event) => setDraft({ ...draft, soundsliceUrl: event.target.value })}
               />
@@ -1076,9 +1099,17 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
             <QuillEditor
               value={draft.content}
               onChange={(value) => setDraft(current => ({ ...current, content: value }))}
-              placeholder="Paste the lyrics and chords here…"
+              placeholder="Words and chords, if it has any…"
               isDarkMode={isDarkMode}
             />
+
+            <Box>
+              <label className="ctl-button ctl-file">
+                <input type="file" accept=".xml,.musicxml,.mxl" multiple onChange={(event) => { const scoreFiles = [...event.target.files]; setDraft(current => ({ ...current, scoreFiles })); }} />
+                {draft.scoreFiles.length ? draft.scoreFiles.map(file => file.name).join(', ') : 'Add sheet music'}
+              </label>
+              <Text as="div" size="2" color="gray" mt="2">A MusicXML file, which most music apps can save. Only the title is needed, and the rest can come later.</Text>
+            </Box>
 
             <Box>
               <Text as="div" size="1" weight="bold" color="gray" mb="2" style={{ textTransform: 'uppercase', letterSpacing: '0.08em' }}>
@@ -1120,8 +1151,8 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
               <Dialog.Close>
                 <Button variant="soft" color="gray">Cancel</Button>
               </Dialog.Close>
-              <Button onClick={saveSong} disabled={!draft.title.trim() || !draft.content.trim()}>
-                {editingSong ? 'Save' : 'Create'}
+              <Button onClick={saveSong} disabled={!draft.title.trim() || isSavingSong}>
+                {isSavingSong ? 'Saving…' : 'Save'}
               </Button>
             </Flex>
           </Flex>
@@ -1154,7 +1185,7 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
         <Dialog.Content maxWidth="560px">
           <Dialog.Title>Practice tally</Dialog.Title>
           <Text as="div" size="2" color="gray" mb="3">
-            One mark for every sitting of {PRACTICE_MINUTES} minutes or more with a song, on this device.
+            A mark for each time you spent {PRACTICE_MINUTES} minutes or more with something, on this device. It’s a record, not a target.
           </Text>
 
           {(() => {
@@ -1165,7 +1196,7 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
             const total = counted.reduce((sum, row) => sum + row.count, 0);
 
             if (counted.length === 0) {
-              return <Text size="2" color="gray">Nothing practised yet. The marks start with the first song you open.</Text>;
+              return <Text size="2" color="gray">Nothing here yet. Spend {PRACTICE_MINUTES} minutes with any song or tune and it gets a mark.</Text>;
             }
 
             return (

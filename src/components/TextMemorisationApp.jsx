@@ -9,7 +9,7 @@ import { hasTiming, positionAt, timeAt, toAnchors, withAnchors } from '../utils/
 import { vocalAnchors } from '../utils/vocalTiming';
 import { isChord, transposeChordText, prefersFlats, formatSteps } from '../utils/chords';
 import { track } from '../utils/usage';
-import { isTuneOnly, versionsOf, versionToOpen, withVote } from '../utils/tuneVersions';
+import { versionsOf, versionToOpen, withVote } from '../utils/tuneVersions';
 import OriginsDialog from './OriginsDialog';
 import usePracticeSession from '../hooks/usePracticeSession';
 import { exportCard } from '../utils/printCard';
@@ -38,9 +38,9 @@ export default function TextMemorisationApp({ initialText = '', isGuest = false,
   usePracticeSession(isGuest ? null : songId);
   // Guests never have the words, and some tunes never had any. Either way the
   // page is the tune and nothing else.
-  const hasTuneOnly = isGuest || isTuneOnly(textData);
+  const hasTuneOnly = isGuest || (!textData?.content?.trim() && !textData?.stems?.length);
 
-  const [text, setText] = useState(initialText);
+  const [text] = useState(initialText);
   const [stems, setStems] = useState(isGuest ? [] : textData?.stems || []);
 
   // Sync stems from textData when it changes (e.g., after database update)
@@ -57,7 +57,6 @@ export default function TextMemorisationApp({ initialText = '', isGuest = false,
   const [isStemPlayerVisible, setIsStemPlayerVisible] = useState(false);
   const [isControlsExpanded, setIsControlsExpanded] = useState(false);
   const [visibility, setVisibility] = useState(() => numberOr(saved.visibility, 100, { min: 0, max: 100 }));
-  const [isEditing, setIsEditing] = useState(!initialText && !hasTuneOnly);
   const [fontSize, setFontSize] = useState(() => numberOr(saved.fontSize, window.innerWidth < 768 ? 10 : 12, { min: 8, max: 40 }));
   // Words kept visible at the start of every line
   const [anchorWords, setAnchorWords] = useState(() => numberOr(saved.anchorWords, 2, { min: 0, max: 5 }));
@@ -707,7 +706,7 @@ export default function TextMemorisationApp({ initialText = '', isGuest = false,
 
   useEffect(() => {
     // Keyed on the song, not on how much of it is hidden
-    if (!autoFit || isEditing || currentTab !== 'text' || !text) return undefined;
+    if (!autoFit || currentTab !== 'text' || !text) return undefined;
 
     let frame = requestAnimationFrame(fitToWindow);
     const onResize = () => {
@@ -719,7 +718,7 @@ export default function TextMemorisationApp({ initialText = '', isGuest = false,
       cancelAnimationFrame(frame);
       window.removeEventListener('resize', onResize);
     };
-  }, [autoFit, isEditing, currentTab, text, fitToWindow, isStemPlayerVisible]);
+  }, [autoFit, currentTab, text, fitToWindow, isStemPlayerVisible]);
 
   // Keep the way this song is set up for next time. The sizes only matter when
   // the fitter is off, but they cost nothing to carry.
@@ -750,35 +749,12 @@ export default function TextMemorisationApp({ initialText = '', isGuest = false,
     track('song.print', 'practice');
   };
 
-  const handleStartPractising = () => {
-    if (text.trim()) {
-      setIsEditing(false);
-    }
-  };
-
   const handleReset = () => {
     // Stop metronome when exiting
     if (isMetronomeActive) {
       setIsMetronomeActive(false);
     }
-    if (onExit) {
-      onExit();
-    } else {
-      setIsEditing(true);
-      setVisibility(100);
-      setAutoScrollChoice(false);
-      showProgress(100);
-      setScrollPosition(0);
-      if (scrollContainerRef.current) {
-        scrollContainerRef.current.scrollLeft = 0;
-      }
-      if (timeoutRef.current) {
-        clearTimeout(timeoutRef.current);
-      }
-      if (countdownRef.current) {
-        cancelAnimationFrame(countdownRef.current);
-      }
-    }
+    onExit?.();
   };
 
   // Metronome functionality - sophisticated version with Web Worker
@@ -876,7 +852,7 @@ export default function TextMemorisationApp({ initialText = '', isGuest = false,
       onTextDataUpdate?.();
     } catch (error) {
       console.error('Could not save the score:', error);
-      alert(`Could not save the score: ${error?.response?.message || error.message}`);
+      alert('That sheet music couldn’t be saved. Check the connection, and that the file is a MusicXML one.');
     } finally {
       setIsSavingScore(false);
     }
@@ -1296,7 +1272,7 @@ export default function TextMemorisationApp({ initialText = '', isGuest = false,
         return;
       }
       console.error('[TextMemorisationApp] Could not save the taught scroll:', error);
-      alert('The timing works for now but could not be saved.');
+      alert('The timing works for now but couldn’t be saved. Check the connection and try again.');
     }
   };
 
@@ -1332,48 +1308,6 @@ export default function TextMemorisationApp({ initialText = '', isGuest = false,
         onSaved={() => onTextDataUpdate?.()}
       />
       <div className="flex flex-col h-full">
-        {isEditing ? (
-          <div className="flex items-center justify-center h-full p-4 md:p-8">
-            <div className="max-w-2xl w-full">
-              <h1 className={`text-3xl font-light mb-2 tracking-tight transition-colors ${isDarkMode ? 'text-white' : 'text-black'
-                }`}>
-                Text Memorisation
-              </h1>
-              <p className={`text-sm mb-8 font-light transition-colors ${isDarkMode ? 'text-gray-400' : 'text-gray-600'
-                }`}>
-                A minimalist tool for learning text through progressive revelation
-              </p>
-              <div className="space-y-6">
-                <div>
-                  <label className={`block text-xs uppercase tracking-wider mb-3 font-medium transition-colors ${isDarkMode ? 'text-gray-400' : 'text-gray-700'
-                    }`}>
-                    Your Text
-                  </label>
-                  <textarea
-                    value={text}
-                    onChange={(e) => setText(e.target.value)}
-                    placeholder="Paste your text here..."
-                    className={`w-full h-64 p-4 border-[1.5px] focus:outline-none resize-none transition-colors ${isDarkMode
-                      ? 'border-gray-700 bg-gray-800 text-white placeholder-gray-500 focus:border-gray-600'
-                      : 'border-gray-300 bg-white text-black placeholder-gray-400 focus:border-black'
-                      }`}
-                    style={{ fontFamily: 'monospace' }}
-                  />
-                </div>
-                <button
-                  onClick={handleStartPractising}
-                  disabled={!text.trim()}
-                  className={`w-full py-3 font-light tracking-wide disabled:cursor-not-allowed transition-colors uppercase text-sm ${isDarkMode
-                    ? 'bg-gray-700 text-white hover:bg-gray-600 disabled:bg-gray-800 disabled:opacity-50'
-                    : 'bg-black text-white hover:bg-gray-900 disabled:bg-gray-300'
-                    }`}
-                >
-                  Begin Practice
-                </button>
-              </div>
-            </div>
-          </div>
-        ) : (
           <div className="flex flex-col h-full overflow-hidden">
             {/* Unified Control Bar — visible on all screen sizes */}
             <div className="practice-header">
@@ -1559,7 +1493,7 @@ export default function TextMemorisationApp({ initialText = '', isGuest = false,
                   {/* Only a song with chords has a key to shift */}
                   {processedText.hasChords && (
                     <Stepper
-                      label="Chord key"
+                      label="Move the chords"
                       value={formatSteps(transpose)}
                       isChanged={transpose !== 0}
                       canLess={transpose > -11}
@@ -1626,7 +1560,7 @@ export default function TextMemorisationApp({ initialText = '', isGuest = false,
                         onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
                         onBlur={(e) => setMetronomeBPM(Math.max(20, Math.min(250, parseInt(e.target.value) || metronomeBPM)))}
                       />
-                      <span className="ctl-note" style={{ flex: '0 0 auto' }}>bpm</span>
+                      <span className="ctl-note" style={{ flex: '0 0 auto' }}>beats a minute,</span>
                       <input
                         className="ctl-number"
                         style={{ width: 48 }}
@@ -1646,7 +1580,7 @@ export default function TextMemorisationApp({ initialText = '', isGuest = false,
 
                   {textData && (
                     <div className="ctl-field is-wide phone-only">
-                      <ControlButton onClick={printCard} style={{ flex: '0 0 44px' }}>Print A5 card</ControlButton>
+                      <ControlButton onClick={printCard} style={{ flex: '0 0 44px' }}>Print a small card (A5)</ControlButton>
                     </div>
                   )}
                 </SettingsPanel>
@@ -1903,7 +1837,6 @@ export default function TextMemorisationApp({ initialText = '', isGuest = false,
               </div>
             </div>
           </div>
-        )}
       </div>
     </div>
   );
