@@ -26,8 +26,8 @@ export default function SongPicker({ songs, inSession, setName, isOpen, onOpenCh
   return (
     <Dialog.Root open={isOpen} onOpenChange={close}>
       <Dialog.Content maxWidth="560px" aria-describedby={undefined}>
-        <Dialog.Title>Add songs to {setName}</Dialog.Title>
-        <div className="ses-input"><input type="search" placeholder="Search" aria-label="Search songs" value={search} onChange={event => setSearch(event.target.value)} /></div>
+        <Dialog.Title>Add tunes or songs to {setName}</Dialog.Title>
+        <div className="ses-input"><input type="search" placeholder="Search" aria-label="Search tunes and songs" value={search} onChange={event => setSearch(event.target.value)} /></div>
         <div className="ses-picker">
           {shown.map(song => {
             const at = chosen.indexOf(song.id);

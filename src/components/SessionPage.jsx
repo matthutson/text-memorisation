@@ -218,14 +218,14 @@ export default function SessionPage({ sessionId, isNew, isGuest, onBack, onOpenS
           </>
         ) : (
           <>
-            {total === 0 && <p className="ses-text" style={{ marginBottom: 16 }}>No songs in this session yet.</p>}
+            {total === 0 && <p className="ses-text" style={{ marginBottom: 16 }}>No tunes or songs in this session yet.</p>}
             {sets.map(set => (!isGuest || set.items.length > 0) && (
               <section key={set.id} className="ses-set">
                 <div className="ses-set-head">
                   <h3>{set.name}</h3>
                   {!isGuest && (
                     <>
-                      <ControlButton className="ctl-plain" onClick={() => setPickingFor(set.id)} style={{ flex: '0 0 auto' }}>Add songs</ControlButton>
+                      <ControlButton className="ctl-plain" onClick={() => setPickingFor(set.id)} style={{ flex: '0 0 auto' }}>Add tunes or songs</ControlButton>
                       <DropdownMenu.Root>
                         <DropdownMenu.Trigger>
                           <button type="button" className="ctl-button ctl-icon ctl-plain" aria-label={`Options for ${set.name}`}>
@@ -245,7 +245,7 @@ export default function SessionPage({ sessionId, isNew, isGuest, onBack, onOpenS
             ))}
             {!isGuest && (
               <ControlButton isOn={sets.length === 0} aria-pressed={undefined} onClick={() => setPickingFor('new')} style={{ flex: '0 0 auto', width: '100%' }}>
-                {sets.length ? 'Add another set' : 'Add songs'}
+                {sets.length ? 'Add another set' : 'Add tunes or songs'}
               </ControlButton>
             )}
           </>
