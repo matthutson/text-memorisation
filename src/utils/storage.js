@@ -257,8 +257,69 @@ const scoresOf = (text) => {
   return scores;
 };
 
+// ---- What is known about a song beyond its words ----
+//
+// How commonly it is played, where it came from, and the notes and votes on
+// its versions. The columns are newer than the database, so until it has them
+// (python3 pocketbase/setup.py schema) these are kept in this browser, and move
+// up to the song by themselves the first time the database can hold them.
+
+const FACT_COLUMNS = { commonness: 'commonness', origins: 'origins', tuneVersions: 'tune_versions' };
+const FACTS_KEY = 'repertoire.song-facts.v1';
+
+const readLocal = (key) => {
+  try {
+    return JSON.parse(localStorage.getItem(key)) || {};
+  } catch {
+    return {};
+  }
+};
+const writeLocal = (key, value) => localStorage.setItem(key, JSON.stringify(value));
+
+const factsOf = (text) => {
+  const local = readLocal(FACTS_KEY)[text.id] || {};
+  return {
+    commonness: local.commonness ?? (text.commonness || ''),
+    origins: local.origins ?? (text.origins || null),
+    tuneVersions: local.tuneVersions ?? (text.tune_versions || {})
+  };
+};
+
+/**
+ * Keep one or more facts about a song. PocketBase quietly ignores a field it
+ * does not have, so the row that comes back is what says whether it was kept.
+ */
+export const saveSongFacts = async (id, facts) => {
+  const row = { updated_at: Date.now() };
+  for (const [name, value] of Object.entries(facts)) row[FACT_COLUMNS[name]] = value;
+  const { data, error } = await db.from('texts').update(row).eq('id', id).select().single();
+  if (error) throw error;
+
+  const store = readLocal(FACTS_KEY);
+  const local = { ...store[id] };
+  for (const [name, value] of Object.entries(facts)) {
+    if (FACT_COLUMNS[name] in data) delete local[name];
+    else local[name] = value;
+  }
+  if (Object.keys(local).length) store[id] = local;
+  else delete store[id];
+  writeLocal(FACTS_KEY, store);
+
+  invalidateCache(`text_${id}`);
+  invalidateCache('texts_all');
+};
+
+const promoteFacts = async (rows) => {
+  if (!rows.length || !(FACT_COLUMNS.commonness in rows[0])) return;
+  const known = new Set(rows.map(row => row.id));
+  for (const [id, facts] of Object.entries(readLocal(FACTS_KEY))) {
+    if (known.has(id)) await saveSongFacts(id, facts);
+  }
+};
+
 const mapText = (text) => ({
   id: text.id,
+  ...factsOf(text),
   title: text.title,
   artist: text.artist,
   content: text.content,
@@ -309,6 +370,7 @@ export const getTexts = async () => {
     return text;
   });
   setCache(cacheKey, result);
+  promoteFacts(data).catch(problem => console.warn('Song notes stay in this browser for now:', problem?.message || problem));
   return result;
 };
 
@@ -522,4 +584,96 @@ export const removeScore = async (textId, score) => {
   invalidateCache(`text_${textId}`);
   invalidateCache('texts_all');
   return mapText(record);
+};
+
+// ---- Sessions ----
+//
+// A session is { id, name, details, sets }, where details is what it says about
+// itself and sets is [{ id, name, items: [{ songId, versionId }] }]. A missing
+// versionId means whichever version has the most votes. Kept in this browser
+// until the database has somewhere to put them, like the facts above.
+
+const SESSIONS_KEY = 'repertoire.sessions.v1';
+// Whether the database has the collection: unknown until it has been asked
+let hasSessions = null;
+
+const mapSession = (row) => ({
+  id: row.id,
+  name: row.name,
+  details: row.details || {},
+  sets: Array.isArray(row.sets) ? row.sets : [],
+  createdAt: row.created_at
+});
+const sessionRow = (session) => ({
+  id: session.id,
+  name: session.name,
+  details: session.details,
+  sets: session.sets,
+  created_at: session.createdAt,
+  updated_at: Date.now()
+});
+const byAge = (list) => [...list].sort((a, b) => a.createdAt - b.createdAt);
+
+export const getCachedSessions = () =>
+  byAge([...(getCache('sessions')?.data || []), ...Object.values(readLocal(SESSIONS_KEY))]);
+
+/** Whether sessions are only on this device; null before the database is asked */
+export const sessionsAreLocal = () => (hasSessions === null ? null : !hasSessions);
+
+export const getSessions = async () => {
+  const { data, error } = await db.from('sessions').select('*');
+  if (error) {
+    if (error.status === 404) hasSessions = false;
+    else console.error('Error fetching sessions:', error);
+    return getCachedSessions();
+  }
+  hasSessions = true;
+
+  const result = data.map(mapSession);
+  const waiting = readLocal(SESSIONS_KEY);
+  for (const session of Object.values(waiting)) {
+    const { error: refused } = await db.from('sessions').insert([sessionRow(session)]);
+    if (refused) continue;
+    result.push(session);
+    delete waiting[session.id];
+  }
+  writeLocal(SESSIONS_KEY, waiting);
+  setCache('sessions', result);
+  return byAge([...result, ...Object.values(waiting)]);
+};
+
+export const createSession = async ({ name, details = {}, sets = [] }) => {
+  const session = { id: `session-${Date.now()}`, name, details, sets, createdAt: Date.now() };
+  if (hasSessions === null) await getSessions();
+  if (hasSessions) {
+    const { error } = await db.from('sessions').insert([sessionRow(session)]);
+    if (error) throw error;
+    setCache('sessions', [...(getCache('sessions')?.data || []), session]);
+  } else {
+    writeLocal(SESSIONS_KEY, { ...readLocal(SESSIONS_KEY), [session.id]: session });
+  }
+  return session;
+};
+
+export const saveSession = async (session) => {
+  const local = readLocal(SESSIONS_KEY);
+  if (local[session.id]) {
+    writeLocal(SESSIONS_KEY, { ...local, [session.id]: session });
+    return;
+  }
+  const { error } = await db.from('sessions').update(sessionRow(session)).eq('id', session.id);
+  if (error) throw error;
+  setCache('sessions', (getCache('sessions')?.data || []).map(item => (item.id === session.id ? session : item)));
+};
+
+export const deleteSession = async (id) => {
+  const local = readLocal(SESSIONS_KEY);
+  if (local[id]) {
+    delete local[id];
+    writeLocal(SESSIONS_KEY, local);
+    return;
+  }
+  const { error } = await db.from('sessions').delete().eq('id', id);
+  if (error) throw error;
+  setCache('sessions', (getCache('sessions')?.data || []).filter(item => item.id !== id));
 };

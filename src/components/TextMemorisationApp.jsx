@@ -1,14 +1,16 @@
 import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
 import { Flex, Button, IconButton, Slider as RadixSlider, Text, Tooltip } from '@radix-ui/themes';
-import { addScore, isMissingColumn, removeScore, updateText } from '../utils/storage';
+import { addScore, isMissingColumn, removeScore, updateText, saveSongFacts } from '../utils/storage';
 import StemPlayerWrapper from './StemPlayerWrapper';
 import SongPlayer from './SongPlayer';
 import { ControlButton, ControlRow, Field, SettingsPanel, Stepper } from './Controls';
 import { boolOr, loadSettings, numberOr, saveSettings } from '../utils/practiceSettings';
 import { hasTiming, positionAt, timeAt, toAnchors, withAnchors } from '../utils/scrollTiming';
 import { vocalAnchors } from '../utils/vocalTiming';
-import { transposeChordText, prefersFlats, formatSteps } from '../utils/chords';
+import { isChord, transposeChordText, prefersFlats, formatSteps } from '../utils/chords';
 import { track } from '../utils/usage';
+import { isTuneOnly, versionsOf, versionToOpen, withVote } from '../utils/tuneVersions';
+import OriginsDialog from './OriginsDialog';
 import usePracticeSession from '../hooks/usePracticeSession';
 import { exportCard } from '../utils/printCard';
 import { downloadScore } from '../utils/transposeXml';
@@ -21,7 +23,7 @@ const formatClock = (seconds) => {
   return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
 };
 
-export default function TextMemorisationApp({ initialText = '', textData, onExit, onTextDataUpdate, isDarkMode, onToggleDarkMode }) {
+export default function TextMemorisationApp({ initialText = '', isGuest = false, openVersionId = null, textData, onExit, onTextDataUpdate, isDarkMode, onToggleDarkMode }) {
   // How this song was left last time it was practised
   const songId = textData?.id;
   const stored = useMemo(() => loadSettings(songId), [songId]);
@@ -33,16 +35,19 @@ export default function TextMemorisationApp({ initialText = '', textData, onExit
     : stored;
 
   // Five minutes with this song on the screen earns it a mark on the home page
-  usePracticeSession(songId);
+  usePracticeSession(isGuest ? null : songId);
+  // Guests never have the words, and some tunes never had any. Either way the
+  // page is the tune and nothing else.
+  const hasTuneOnly = isGuest || isTuneOnly(textData);
 
   const [text, setText] = useState(initialText);
-  const [stems, setStems] = useState(textData?.stems || []);
+  const [stems, setStems] = useState(isGuest ? [] : textData?.stems || []);
 
   // Sync stems from textData when it changes (e.g., after database update)
   useEffect(() => {
     console.log('[TextMemorisationApp] textData changed:', textData);
     console.log('[TextMemorisationApp] textData.stems:', textData?.stems);
-    if (textData?.stems && textData.stems.length > 0) {
+    if (!isGuest && textData?.stems && textData.stems.length > 0) {
       console.log('[TextMemorisationApp] Loading stems from textData:', textData.stems);
       setStems(textData.stems);
     } else {
@@ -52,7 +57,7 @@ export default function TextMemorisationApp({ initialText = '', textData, onExit
   const [isStemPlayerVisible, setIsStemPlayerVisible] = useState(false);
   const [isControlsExpanded, setIsControlsExpanded] = useState(false);
   const [visibility, setVisibility] = useState(() => numberOr(saved.visibility, 100, { min: 0, max: 100 }));
-  const [isEditing, setIsEditing] = useState(!initialText);
+  const [isEditing, setIsEditing] = useState(!initialText && !hasTuneOnly);
   const [fontSize, setFontSize] = useState(() => numberOr(saved.fontSize, window.innerWidth < 768 ? 10 : 12, { min: 8, max: 40 }));
   // Words kept visible at the start of every line
   const [anchorWords, setAnchorWords] = useState(() => numberOr(saved.anchorWords, 2, { min: 0, max: 5 }));
@@ -148,13 +153,21 @@ export default function TextMemorisationApp({ initialText = '', textData, onExit
   const [isMetronomeActive, setIsMetronomeActive] = useState(false);
   const [metronomeBPM, setMetronomeBPM] = useState(() => numberOr(saved.metronomeBPM, 120, { min: 30, max: 300 }));
   const [metronomeMeter, setMetronomeMeter] = useState(() => numberOr(saved.metronomeMeter, 4, { min: 1, max: 12 }));
-  const [currentTab, setCurrentTab] = useState('text'); // 'text' or 'music'
+  // 'text' or 'music'. A guest has the tune but not the words, and a version a
+  // session picked is a tune, so both start there.
+  const [currentTab, setCurrentTab] = useState(hasTuneOnly || openVersionId ? 'music' : 'text');
+  const [isOriginsOpen, setIsOriginsOpen] = useState(false);
   // The song's MusicXML scores, and the one on show in the Tune tab
   const [scores, setScores] = useState(() => textData?.scores || []);
   const [activeScoreId, setActiveScoreId] = useState(null);
   const [isSavingScore, setIsSavingScore] = useState(false);
   useEffect(() => { setScores(textData?.scores || []); }, [textData]);
-  const activeScore = scores.find(score => score.id === activeScoreId) || scores[0] || null;
+  // Notes and votes on each version, and the version that opens because of them
+  const [versionNotes, setVersionNotes] = useState(() => textData?.tuneVersions || {});
+  useEffect(() => { setVersionNotes(textData?.tuneVersions || {}); }, [textData]);
+  const voter = isGuest ? 'guest' : 'admin';
+  const versions = useMemo(() => versionsOf(scores, versionNotes, voter), [scores, versionNotes, voter]);
+  const activeScore = versionToOpen(versions, activeScoreId || openVersionId);
   const activeScoreKey = activeScore ? `${activeScore.id}:${activeScore.url || activeScore.xml?.length}` : '';
   const scrollContainerRef = useRef(null);
   const headerRef = useRef(null);
@@ -177,20 +190,10 @@ export default function TextMemorisationApp({ initialText = '', textData, onExit
     // Empty lines are not chord lines
     if (!line.trim()) return false;
 
-    // Common chord patterns
-    const chordPattern = /^[A-G](#|b)?(m|maj|min|dim|aug|sus|add)?\d*(\/[A-G](#|b)?)?$/;
-
-    // Split by whitespace and check if most tokens are chords
+    // Read by the same rules as transposing and printing, so a chord written
+    // "Em5*" or "A7sus4" is a chord everywhere
     const tokens = line.trim().split(/\s+/);
-    if (tokens.length === 0) return false;
-
-    // Count how many tokens look like chords
-    let chordCount = 0;
-    for (const token of tokens) {
-      if (chordPattern.test(token)) {
-        chordCount++;
-      }
-    }
+    const chordCount = tokens.filter(isChord).length;
 
     // If more than 60% of tokens are chords, treat it as a chord line
     return chordCount / tokens.length > 0.6;
@@ -250,9 +253,9 @@ export default function TextMemorisationApp({ initialText = '', textData, onExit
       while (at < lyricText.length && !/\s/.test(lyricText[at])) at += 1;
       const wordEnd = at;
       while (at < lyricText.length && /\s/.test(lyricText[at])) at += 1;
-      words.push({ from, wordEnd, to: at, chords: [] });
+      words.push({ from, wordEnd, to: at, lead: [], chords: [] });
     }
-    if (!words.length) words.push({ from: 0, wordEnd: 0, to: 0, chords: [] });
+    if (!words.length) words.push({ from: 0, wordEnd: 0, to: 0, lead: [], chords: [] });
 
     // A chord in the gap between two words belongs to the word it points at
     const trailing = [];
@@ -263,24 +266,28 @@ export default function TextMemorisationApp({ initialText = '', textData, onExit
         return;
       }
       const next = words.find(word => word.from > column);
-      if (next) next.chords.push({ offset: 0, chord });
+      if (next) next.lead.push(chord);
       else trailing.push(chord);
     });
 
-    const units = words.map(word => {
+    const units = words.flatMap(word => {
       const text = lyricText.slice(word.from, word.to);
-      if (!word.chords.length) return [{ chord: '', words: text }];
+      // Of a run of chords before a word, the last is played on it. The others
+      // stand alone, so a long run can wrap rather than leave the column.
+      const alone = word.lead.slice(0, -1).map(chord => [{ chord, words: '' }]);
+      if (word.lead.length) word.chords.unshift({ offset: 0, chord: word.lead.at(-1) });
+      if (!word.chords.length) return [[{ chord: '', words: text }]];
 
       const cells = word.chords[0].offset > 0 ? [{ chord: '', words: text.slice(0, word.chords[0].offset) }] : [];
       word.chords.forEach((held, index) => {
         const next = word.chords[index + 1];
         cells.push({ chord: held.chord, words: text.slice(held.offset, next ? next.offset : undefined) });
       });
-      return cells;
+      return [...alone, cells];
     });
 
     // Chords written past the end of the words still have to be seen
-    if (trailing.length) units.push(trailing.map(chord => ({ chord, words: '' })));
+    if (trailing.length) units.push(...trailing.map(chord => [{ chord, words: '' }]));
     return units;
   };
 
@@ -438,16 +445,21 @@ export default function TextMemorisationApp({ initialText = '', textData, onExit
             // inside a unit can break, so words stay whole.
             const unit = doc.createElement('span');
             unit.className = 'chord-word';
+            // A word with no chord takes no room for one, so a wrapped row
+            // without chords closes up instead of leaving a blank line
+            const isChorded = cells.some(cell => cell.chord);
             cells.forEach(({ chord: name, words: text }) => {
               const cell = doc.createElement('span');
               cell.className = 'chord-cell';
               const chord = doc.createElement('span');
               chord.className = 'chord-cell-chord';
               chord.textContent = name || '\u00a0';
+              if (name) chord.setAttribute('data-named', '');
               const lyric = doc.createElement('span');
               lyric.className = 'chord-cell-words';
               lyric.textContent = text;
-              cell.append(chord, lyric);
+              if (isChorded) cell.append(chord);
+              cell.append(lyric);
               unit.appendChild(cell);
             });
             line.appendChild(unit);
@@ -887,6 +899,25 @@ export default function TextMemorisationApp({ initialText = '', textData, onExit
     }
   };
 
+  const saveVersionNotes = async (next) => {
+    const before = versionNotes;
+    // The version being read stays on show even if the vote changes which is first
+    setActiveScoreId(activeScore.id);
+    setVersionNotes(next);
+    // Trying the buttons in guest view should not count as somebody voting
+    if (isGuest) return true;
+    try {
+      await saveSongFacts(textData.id, { tuneVersions: next });
+      onTextDataUpdate?.();
+      return true;
+    } catch (error) {
+      console.error('Could not save the version:', error);
+      setVersionNotes(before);
+      alert('Could not save that. Check the connection and try again.');
+      return false;
+    }
+  };
+
   const handleDownloadScore = () => {
     downloadScore(activeScore, { title: textData?.title, transpose: scoreTranspose })
       .then(() => track('music.score', 'download'))
@@ -1288,8 +1319,18 @@ export default function TextMemorisationApp({ initialText = '', textData, onExit
     <div className={`fixed inset-0 transition-colors ${isDarkMode ? 'bg-gray-900' : 'bg-white'}`}
       style={{
         fontFamily: '-apple-system, BlinkMacSystemFont, "Helvetica Neue", Helvetica, Arial, sans-serif',
-        paddingTop: 'env(safe-area-inset-top, 0px)'
+        // The guest bar sits above, and has already cleared the notch
+        ...(isGuest
+          ? { top: 'calc(44px + env(safe-area-inset-top, 0px))' }
+          : { paddingTop: 'env(safe-area-inset-top, 0px)' })
       }}>
+      <OriginsDialog
+        song={textData}
+        isOpen={isOriginsOpen}
+        onOpenChange={setIsOriginsOpen}
+        isGuest={isGuest}
+        onSaved={() => onTextDataUpdate?.()}
+      />
       <div className="flex flex-col h-full">
         {isEditing ? (
           <div className="flex items-center justify-center h-full p-4 md:p-8">
@@ -1347,6 +1388,7 @@ export default function TextMemorisationApp({ initialText = '', textData, onExit
                 .header-row { display: flex; align-items: center; gap: 12px; padding: 4px 12px; }
                 .header-slider { display: flex; align-items: center; height: 44px; width: 160px; }
                 .header-end { display: flex; margin-left: auto; }
+                .header-gap { flex: 1; }
                 .header-tablature { flex: 0 0 64px; }
                 .header-tab { flex: 0 0 auto; padding: 0 14px; }
                 .header-tab.is-on { background: var(--gray-a5) !important; color: var(--gray-12) !important; }
@@ -1383,12 +1425,13 @@ export default function TextMemorisationApp({ initialText = '', textData, onExit
 
                 {/* On a phone the tabs only earn their width once the song
                     has sheet music to switch to */}
-                <div className={scores.length || currentTab === 'music' ? undefined : 'desktop-only'}>
+                {hasTuneOnly && <span className="header-gap" />}
+                {!hasTuneOnly && <div className={scores.length || currentTab === 'music' ? undefined : 'desktop-only'}>
                   <ControlRow>
                     <ControlButton className="header-tab" isOn={currentTab === 'text'} onClick={() => showTab('text')}>Words</ControlButton>
                     <ControlButton className="header-tab" isOn={currentTab === 'music'} onClick={() => showTab('music')}>Tune</ControlButton>
                   </ControlRow>
-                </div>
+                </div>}
 
                 {currentTab === 'text' && (
                   <>
@@ -1421,7 +1464,7 @@ export default function TextMemorisationApp({ initialText = '', textData, onExit
                 )}
 
                 <div className="header-end">
-                  {textData && (
+                  {textData && !isGuest && (
                     <ControlButton className="ctl-icon ctl-plain desktop-only" onClick={printCard} title="Print as an A5 card" aria-label="Print as an A5 card">
                       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M6 9V3h12v6" /><rect x="3" y="9" width="18" height="8" rx="2" /><path d="M6 14h12v7H6z" /></svg>
                     </ControlButton>
@@ -1462,6 +1505,7 @@ export default function TextMemorisationApp({ initialText = '', textData, onExit
                     onAdd={handleMusicXMLUpload}
                     onDownload={handleDownloadScore}
                     onRemove={handleRemoveMusicXML}
+                    isGuest={isGuest}
                   />
                 </SettingsPanel>
               )}
@@ -1659,6 +1703,8 @@ export default function TextMemorisationApp({ initialText = '', textData, onExit
                       .chord-word { display: inline-block; vertical-align: bottom; white-space: pre; }
                       .chord-cell { display: inline-block; vertical-align: bottom; white-space: pre; }
                       .chord-cell-chord { display: block; color: #3b82f6; font-weight: 400; line-height: 1.2; }
+                      /* Keeps neighbouring chords apart */
+                      .chord-cell-chord[data-named] { padding-right: 0.35em; }
                       .chord-cell-words { display: block; line-height: 1.35; }
                       /* A chord past the end of the words still needs a line to sit on */
                       .chord-cell-words:empty::after { content: "\\00a0"; }
@@ -1763,6 +1809,13 @@ export default function TextMemorisationApp({ initialText = '', textData, onExit
                                 <span className="hidden sm:inline">Soundslice</span>
                                 <span className="sm:hidden">SS</span>
                               </a>
+                              <button
+                                type="button"
+                                onClick={() => { setIsOriginsOpen(true); track('origins', 'open'); }}
+                                className={`px-2 py-1.5 text-xs font-bold uppercase tracking-wider rounded-lg border-[1.5px] transition-all shadow-sm whitespace-nowrap ${isDarkMode ? 'bg-blue-600 text-white border-blue-500 hover:bg-blue-500 hover:shadow-md' : 'bg-black text-white border-black hover:bg-gray-800 hover:shadow-md'}`}
+                              >
+                                Origins
+                              </button>
                             </div>
                           </div>
                         )}
@@ -1795,7 +1848,11 @@ export default function TextMemorisationApp({ initialText = '', textData, onExit
                       onPress={scoreView.goToPoint}
                       title={textData?.title}
                       artist={textData?.artist}
-                      scores={scores}
+                      scores={versions}
+                      isGuest={isGuest}
+                      onOrigins={() => setIsOriginsOpen(true)}
+                      onVote={() => { saveVersionNotes(withVote(versionNotes, activeScore.id, voter)); track('music.version', 'vote'); }}
+                      onDescribe={(words) => saveVersionNotes({ ...versionNotes, [activeScore.id]: { ...versionNotes[activeScore.id], ...words } })}
                       activeScore={activeScore}
                       onChoose={(id) => { setActiveScoreId(id); track('music.score', 'switch'); }}
                       isSaving={isSavingScore}

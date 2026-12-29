@@ -31,21 +31,35 @@ import {
   getCachedTags,
   getCachedTexts,
   queueBackingTrack,
-  isMissingColumn
+  saveSongFacts
 } from '../utils/storage';
 import QuillEditor from './QuillEditor';
 import TallyMarks from './TallyMarks';
 import JukeboxView from './JukeboxView';
-import { loadAllSettings, loadSettings, saveSettings } from '../utils/practiceSettings';
+import { loadSettings } from '../utils/practiceSettings';
 import { exportCard } from '../utils/printCard';
 import { songPath, wantsNewTab } from '../utils/songLinks';
 import { countFor as tallyFor, forgetPractice, loadTally } from '../utils/practiceTally';
 import { PRACTICE_MINUTES } from '../hooks/usePracticeSession';
 import { loadOpened } from '../utils/recentlyOpened';
+import { CommonnessMenu } from './Commonness';
+import OriginsDialog from './OriginsDialog';
+import { COMMONNESS, commonnessOf } from '../data/commonness';
+import { isTuneOnly } from '../utils/tuneVersions';
+import { ControlButton, ControlRow } from './Controls';
+import './sessions.css';
 
 // Renamed when Recently opened became the default, so it is everyone's start
 const SORT_STORAGE_KEY = 'songSort.v2';
 const VIEW_STORAGE_KEY = 'homeView';
+// Songs have words. Tunes have only their sheet music.
+const KINDS = [
+  { id: 'all', label: 'Everything', includes: () => true },
+  { id: 'songs', label: 'Songs', includes: (song) => !isTuneOnly(song) },
+  { id: 'tunes', label: 'Tunes', includes: isTuneOnly }
+];
+
+const barsOf = (song) => commonnessOf(song)?.bars || 0;
 const SORTS = {
   opened: {
     label: 'Recently opened',
@@ -54,6 +68,10 @@ const SORTS = {
   },
   recent: { label: 'Recently added', compare: (a, b) => b.createdAt - a.createdAt },
   name: { label: 'Name (A–Z)', compare: (a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: 'base' }) },
+  common: {
+    label: 'Most commonly played',
+    compare: (a, b) => barsOf(b) - barsOf(a) || a.title.localeCompare(b.title, undefined, { sensitivity: 'base' })
+  },
   practised: { label: 'Most practised', compare: (a, b, tally) => tallyFor(tally, b.id) - tallyFor(tally, a.id) }
 };
 
@@ -145,46 +163,11 @@ const emptyDraft = {
   fetchBackingTrack: false
 };
 
-// New, learning, learned: a traffic light, and the number of bars lit
-const STATUSES = [
-  { id: 'new', label: 'New', color: '#ef4444', bars: 1 },
-  { id: 'learning', label: 'Learning', color: '#f59e0b', bars: 2 },
-  { id: 'learned', label: 'Learned', color: '#22c55e', bars: 3 }
-];
-
-const statusFor = (song) => STATUSES.find(item => item.id === song?.status) || STATUSES[0];
-const nextStatus = (song) => STATUSES[(STATUSES.indexOf(statusFor(song)) + 1) % STATUSES.length];
-
-const StatusBars = ({ status }) => (
-  <Flex gap="1" align="end" style={{ height: 12 }}>
-    {[0, 1, 2].map(index => (
-      <Box
-        key={index}
-        style={{
-          width: 4,
-          height: 5 + index * 3.5,
-          borderRadius: 1,
-          background: index < status.bars ? status.color : 'var(--gray-a5)'
-        }}
-      />
-    ))}
-  </Flex>
-);
-
 const isYouTubeLink = (url) => /(?:youtube\.com\/watch|youtu\.be\/|youtube\.com\/shorts)/.test(url || '');
 
-// A status the database cannot hold yet lives in this browser, so bring
-// those back over the songs as they load
-const withLocalStatus = (list) => {
-  const local = loadAllSettings();
-  return list.map(song => (
-    local[song.id]?.status ? { ...song, status: local[song.id].status } : song
-  ));
-};
-
-export default function HomePage({ onPracticeText, selectedTagId = 'all', onSelectTag, isDarkMode, onToggleDarkMode }) {
+export default function HomePage({ onPracticeText, selectedTagId = 'all', onSelectTag, onOpenSessions, isDarkMode, onToggleDarkMode }) {
   const [tags, setTags] = useState(() => getCachedTags() || []);
-  const [songs, setSongs] = useState(() => withLocalStatus(getCachedTexts() || []));
+  const [songs, setSongs] = useState(() => getCachedTexts() || []);
   const [search, setSearch] = useState('');
   // The bar is one row on a wide screen and two on a phone (the search
   // drops below), so the drawer and its scrim start at its measured height
@@ -220,6 +203,16 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
     };
   }, []);
   const [isTallyOpen, setIsTallyOpen] = useState(false);
+  const [originsSong, setOriginsSong] = useState(null);
+  // One level of how commonly songs are played, or all of them
+  const [level, setLevel] = useState('all');
+  const [kindId, setKindId] = useState(() => localStorage.getItem('homeKind') || 'all');
+  const kind = KINDS.find(item => item.id === kindId) || KINDS[0];
+  const chooseKind = (id) => {
+    setKindId(id);
+    localStorage.setItem('homeKind', id);
+    track('home.kind', id);
+  };
 
   const [draft, setDraft] = useState(emptyDraft);
   const [editingSong, setEditingSong] = useState(null);
@@ -228,28 +221,10 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
   const [tagDialog, setTagDialog] = useState(null); // { mode: 'new' | 'edit', id, name }
 
 
-  // A status kept in this browser moves up to the song once the database
-  // will take it, and is then forgotten here so the song's own status rules.
-  // The first refusal means it still will not, so there is no point in more.
-  const promoteLocalStatuses = async (list) => {
-    const local = loadAllSettings();
-    const waiting = list.filter(song => local[song.id]?.status);
-    for (const song of waiting) {
-      try {
-        if (local[song.id].status !== song.status) {
-          await updateText(song.id, { status: local[song.id].status });
-        }
-        saveSettings(song.id, { status: undefined });
-      } catch {
-        return;
-      }
-    }
-  };
-
   const loadData = async () => {
     const [tagsData, songsData] = await Promise.all([getTags(), getTexts()]);
     setTags(tagsData);
-    setSongs(withLocalStatus(songsData));
+    setSongs(songsData);
   };
 
   // First load: state is set from the promise, not synchronously in the effect
@@ -258,8 +233,7 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
     Promise.all([getTags(), getTexts()]).then(([tagsData, songsData]) => {
       if (cancelled) return;
       setTags(tagsData);
-      setSongs(withLocalStatus(songsData));
-      promoteLocalStatuses(songsData);
+      setSongs(songsData);
     });
     return () => { cancelled = true; };
   }, []);
@@ -321,10 +295,12 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
 
     return songs
       .filter(song => inTag(song, selectedTagId) && matchesQuery(song))
+      .filter(kind.includes)
+      .filter(song => level === 'all' || commonnessOf(song)?.id === level)
       .sort((a, b) => (SORTS[sortKey] || SORTS.opened).compare(a, b, tally, opened));
     // inTag reads the groups, which follow the tags
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [songs, search, selectedTagId, sortKey, tagsById, tally, opened, subgroupsOf]);
+  }, [songs, search, selectedTagId, sortKey, kind, level, tagsById, tally, opened, subgroupsOf]);
 
   // The player can only play what has a backing track; the rest are counted
   // at the foot of the queue rather than sitting in it as dead ends
@@ -457,45 +433,28 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
     track('song.print', 'list');
   };
 
-  /** Put a song at a given status, wherever the status can be kept */
-  const setStatus = async (song, next) => {
-    const previous = song.status || 'new';
-    if (next === previous) return;
-    setSongs(list => list.map(item => item.id === song.id ? { ...item, status: next } : item));
+  const setCommonness = async (song, next) => {
+    const previous = song.commonness;
+    const put = (value) => setSongs(list => list.map(item => (item.id === song.id ? { ...item, commonness: value } : item)));
+    put(next);
+    track('song.commonness', next);
     try {
-      await updateText(song.id, { status: next });
+      await saveSongFacts(song.id, { commonness: next });
     } catch (error) {
-      // Without its column, or with the database out of reach, the status is
-      // kept in this browser and moved up to the song when the next save works
-      if (!isMissingColumn(error)) console.warn('[HomePage] Status kept in this browser for now:', error?.message || error);
-      saveSettings(song.id, { status: next });
+      console.error('[HomePage] Could not save how commonly it is played:', error);
+      put(previous);
+      alert('Could not save that. Check the connection and try again.');
     }
-  };
-
-  /** Step a song on: new, then learning, then learned, then round again */
-  const cycleStatus = (song) => setStatus(song, nextStatus(song).id);
-
-  /**
-   * A song you have sat down with is no longer new, so the first opening moves
-   * it on to learning; learned stays something you say yourself. The tally is
-   * not touched here — a mark is earned by staying with the song, not by
-   * opening it, or a browse through a folder would run it up on its own.
-   */
-  const openSong = (song) => {
-    if (!song) return;
-    if ((song.status || 'new') === 'new') setStatus(song, 'learning');
   };
 
   const practiseSong = (song) => {
     track('song.practice');
-    openSong(song);
     onPracticeText(song);
   };
 
   // A song in a tab of its own, leaving this list where it is
   const openSongInNewTab = (song) => {
     track('song.practice', 'new-tab');
-    openSong(song);
     window.open(songPath(song), '_blank', 'noopener');
   };
 
@@ -503,7 +462,6 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
   const handlePracticeClick = (event, song) => {
     if (wantsNewTab(event)) {
       track('song.practice', 'new-tab');
-      openSong(song);
       return;
     }
     event.preventDefault();
@@ -574,6 +532,7 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
       <DropdownMenu.Content size="2">
         <DropdownMenu.Item onSelect={() => openEditSong(song)}>Edit</DropdownMenu.Item>
         <DropdownMenu.Item onSelect={() => openSongInNewTab(song)}>Open in new tab</DropdownMenu.Item>
+        <DropdownMenu.Item onSelect={() => setOriginsSong(song)}>Origins</DropdownMenu.Item>
         <DropdownMenu.Item onSelect={() => printSong(song)}>Print A5 card</DropdownMenu.Item>
         {(song.scores || []).length > 0 && (
           <DropdownMenu.Item onSelect={() => downloadTune(song)}>
@@ -636,19 +595,6 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
         <span role="img" aria-label="Has backing tracks" title={`${song.stems.length} backing tracks`}><Icon name="waveform" size={16} /></span>
       )}
     </Flex>
-  );
-
-  const statusButton = (song) => (
-    <button
-      type="button"
-      className="home-status"
-      onClick={() => cycleStatus(song)}
-      title={`Change to ${nextStatus(song).label}`}
-      aria-label={`${song.title}: ${statusFor(song).label}. Change to ${nextStatus(song).label}`}
-    >
-      <StatusBars status={statusFor(song)} />
-      <span>{statusFor(song).label}</span>
-    </button>
   );
 
   const tagBadges = (song) => (song.tagIds || []).map(tagId => tagsById[tagId] && (
@@ -942,7 +888,6 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
               songs={playableSongs}
               folderName={folderName}
               isDarkMode={isDarkMode}
-              onSongOpened={openSong}
               onPractised={setTally}
               onOpenPractice={goToPractice}
               practicePath={songPath}
@@ -951,6 +896,13 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
             />
           ) : (
           <>
+          <div className="home-kinds" role="group" aria-label="What to show">
+            <ControlRow>
+              {KINDS.map(item => (
+                <ControlButton key={item.id} isOn={item.id === kind.id} onClick={() => chooseKind(item.id)}>{item.label}</ControlButton>
+              ))}
+            </ControlRow>
+          </div>
           <Flex align="center" justify="between" mb="4" gap="3" wrap="wrap">
             <Heading size="3" color="gray" weight="medium">
               {selectedTagId === 'all'
@@ -962,14 +914,24 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
                 {visibleSongs.length}
               </Text>
             </Heading>
+            <Flex gap="2" className="home-heading-end">
+              <Select.Root value={level} onValueChange={(value) => { setLevel(value); track('home.level', value); }} size="3">
+                <Select.Trigger variant="soft" color="gray" aria-label="Show songs by how commonly they are played" />
+                <Select.Content>
+                  <Select.Item value="all">Any level</Select.Item>
+                  {COMMONNESS.map(item => <Select.Item key={item.id} value={item.id}>{item.label}</Select.Item>)}
+                </Select.Content>
+              </Select.Root>
+              <Button size="3" variant="soft" onClick={() => { onOpenSessions(); track('sessions.open'); }}>Sessions</Button>
+            </Flex>
           </Flex>
 
           {visibleSongs.length === 0 ? (
             <Flex direction="column" align="center" gap="2" py="9">
               <Text size="3" color="gray">
-                {search ? `Nothing matches “${search}”` : 'No songs here yet'}
+                {search ? `Nothing matches “${search}”` : level !== 'all' ? 'Nothing at this level here' : kind.id === 'tunes' ? 'No tunes without words here yet' : 'No songs here yet'}
               </Text>
-              {!search && (
+              {!search && level === 'all' && kind.id !== 'tunes' && (
                 <Button variant="soft" onClick={openNewSong}>Add your first song</Button>
               )}
             </Flex>
@@ -995,7 +957,7 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
                   </Flex>
                   <Box className="home-list-tally"><TallyMarks count={tallyFor(tally, song.id)} color="var(--gray-11)" /></Box>
                   <Box className="home-list-assets">{songAssets(song)}</Box>
-                  {statusButton(song)}
+                  <CommonnessMenu song={song} onChange={setCommonness} />
                   {songMenu(song)}
                 </Flex>
               ))}
@@ -1012,7 +974,7 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
                     {songMenu(song)}
                   </Flex>
                   <Flex align="center" gap="2" className="home-card-foot">
-                    {statusButton(song)}
+                    <CommonnessMenu song={song} onChange={setCommonness} />
                     <Flex gap="1" className="home-card-tags">{tagBadges(song)}</Flex>
                     {songAssets(song)}
                   </Flex>
@@ -1141,6 +1103,13 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
           </Flex>
         </Dialog.Content>
       </Dialog.Root>
+
+      <OriginsDialog
+        song={originsSong}
+        isOpen={!!originsSong}
+        onOpenChange={(open) => { if (!open) setOriginsSong(null); }}
+        onSaved={(facts) => setSongs(list => list.map(item => (item.id === originsSong.id ? { ...item, ...facts } : item)))}
+      />
 
       {/* The practice tally, all in one place */}
       <Dialog.Root open={isTallyOpen} onOpenChange={setIsTallyOpen}>
@@ -1290,7 +1259,12 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
           cursor: pointer;
           flex-shrink: 0;
         }
-        .home-list-row .home-status { width: 92px; }
+        .home-list-row .home-status { width: 108px; }
+        .home-kinds { max-width: 420px; margin-bottom: 16px; }
+        .home-kinds .ctl-button { flex: 1; }
+        /* Rows off the screen are not laid out, so a thousand tunes scroll like ten */
+        .home-song { content-visibility: auto; contain-intrinsic-size: auto 64px; }
+        .home-heading-end .rt-Button, .home-heading-end .rt-SelectTrigger { height: 44px; }
         .home-status:focus-visible { outline: 2px solid var(--accent-8); border-radius: 6px; }
         @media (hover: hover) { .home-song:hover { background: var(--gray-a2); } }
         .home-topbar .rt-IconButton, .home-topbar .home-new, .home-topbar .rt-SelectTrigger, .home-topbar .rt-TextFieldRoot { height: 44px; }
@@ -1315,7 +1289,7 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
           .home-list-tags, .home-list-tally { display: none !important; }
           .home-list-assets { display: none; }
           .home-list-row .home-status { width: 44px; justify-content: center; }
-          .home-list-row .home-status span { display: none; }
+          .home-list-row .home-status .common-word { display: none; }
           /* A phone bar has no width left for the search box beside the
              buttons, so it gets a row of its own under them */
           .home-topbar { row-gap: var(--space-2) !important; }

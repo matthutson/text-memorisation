@@ -1,0 +1,95 @@
+/* Sessions, and the origins of a tune: reading pages, so one narrow column,
+   16px words, and the same 44px controls as everywhere else. */
+.ses-page { min-height: 100vh; background: var(--gray-2); color: var(--gray-12); }
+.ses-bar {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: calc(8px + env(safe-area-inset-top, 0px)) 12px 8px;
+  border-bottom: 1px solid var(--gray-a5);
+  background: var(--color-panel-solid);
+}
+.ses-bar-title { flex: 1; min-width: 0; padding-left: 4px; font-size: 18px; line-height: 24px; font-weight: 700; }
+.ses-main { max-width: 680px; margin: 0 auto; padding: 20px 16px calc(48px + env(safe-area-inset-bottom, 0px)); }
+.ses-name { margin: 0; font-size: 26px; line-height: 32px; font-weight: 700; letter-spacing: -0.01em; }
+.ses-flavour { margin: 4px 0 0; font-size: 16px; line-height: 24px; color: var(--gray-11); }
+.ses-tabs { margin: 20px 0; }
+.ses-text { margin: 0; font-size: 16px; line-height: 24px; white-space: pre-line; }
+.ses-muted { margin: 0 0 16px; font-size: 14px; line-height: 20px; color: var(--gray-11); }
+.ses-note { margin: 0 0 16px; padding: 10px 12px; border-radius: 10px; background: var(--amber-a3); color: var(--amber-12); font-size: 14px; line-height: 20px; }
+.ses-part { margin-top: 24px; }
+.ses-part h3, .ses-form h2 { margin: 0 0 8px; font-size: 16px; line-height: 24px; font-weight: 700; }
+.ses-source { display: block; padding: 10px 0; font-size: 15px; line-height: 24px; color: var(--accent-11); overflow-wrap: anywhere; }
+
+.ses-facts { margin: 0; border-radius: 12px; background: var(--color-panel-solid); border: 1px solid var(--gray-a4); }
+.ses-facts > div { display: flex; gap: 16px; padding: 10px 16px; }
+.ses-facts > div + div { border-top: 1px solid var(--gray-a4); }
+.ses-facts dt { flex: 0 0 40%; font-size: 15px; line-height: 24px; color: var(--gray-11); }
+.ses-facts dd { flex: 1; min-width: 0; margin: 0; font-size: 15px; line-height: 24px; font-weight: 500; }
+
+/* A tick or a cross as well as the heading, so it never rests on colour */
+.ses-points { margin: 0; padding: 0; list-style: none; }
+.ses-points li { position: relative; padding: 4px 0 4px 28px; font-size: 16px; line-height: 24px; }
+.ses-points li::before { position: absolute; left: 2px; font-weight: 700; }
+.ses-points.is-do li::before { content: '✓'; color: var(--green-11); }
+.ses-points.is-dont li::before { content: '✕'; color: var(--red-11); }
+
+.ses-card { display: flex; flex-direction: column; gap: 2px; width: 100%; margin: 0 0 12px; padding: 16px; border: 1px solid var(--gray-a4); border-radius: 12px; background: var(--color-panel-solid); color: var(--gray-12); font: inherit; text-align: left; cursor: pointer; }
+.ses-card strong { font-size: 17px; line-height: 24px; }
+.ses-card span { font-size: 14px; line-height: 20px; color: var(--gray-11); }
+.ses-card:focus-visible, .ses-song-open:focus-visible { outline: 2px solid var(--accent-8); outline-offset: 2px; }
+.ses-empty { display: flex; flex-direction: column; align-items: center; gap: 16px; padding: 48px 0; text-align: center; }
+.ses-empty .ctl-button { flex: 0 0 44px; padding: 0 20px; }
+
+.ses-set { margin-bottom: 24px; }
+.ses-set-head { display: flex; align-items: center; min-height: 44px; }
+.ses-set-head h3 { flex: 1; min-width: 0; margin: 0; font-size: 16px; line-height: 24px; font-weight: 700; }
+.ses-set ol { margin: 0; padding: 0; list-style: none; border-radius: 12px; border: 1px solid var(--gray-a4); background: var(--color-panel-solid); }
+.ses-set ol:empty { display: none; }
+.ses-song { display: flex; align-items: center; gap: 8px; min-height: 56px; padding: 0 4px 0 16px; }
+.ses-song + .ses-song { border-top: 1px solid var(--gray-a4); }
+.ses-song-open { flex: 1; min-width: 0; margin: 0; padding: 8px 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.ses-song-open span { display: block; font-size: 16px; line-height: 24px; font-weight: 500; }
+.ses-song-open small, .ses-pick small { display: block; font-size: 13px; line-height: 18px; color: var(--gray-11); font-weight: 400; }
+.ses-song > .common-label:last-child { padding-right: 12px; }
+
+.common-bars { display: inline-flex; align-items: flex-end; gap: 2px; height: 13px; }
+.common-bars span { width: 3px; border-radius: 1px; background: var(--gray-a5); }
+.common-bars .is-lit { background: var(--accent-9); }
+.common-label { display: inline-flex; align-items: center; gap: 8px; flex-shrink: 0; font-size: 13px; color: var(--gray-11); }
+.common-hint { margin-left: 12px; opacity: 0.7; }
+
+.ses-form section + section { margin-top: 32px; }
+.ses-form .ctl-field { margin-top: 16px; }
+.ses-form .ctl-row .ctl-button { flex: 1 1 auto; padding: 0 6px; }
+.ses-input { display: block; margin-top: 16px; }
+.ses-input > span, .ses-form .ctl-label { display: block; margin-bottom: 6px; font-size: 14px; line-height: 20px; font-weight: 500; color: var(--gray-11); }
+.ses-form .ctl-label { margin-bottom: 0; }
+/* 16px, or iOS zooms the page when it is tapped */
+/* Named three times to outrank the fields rule in index.css */
+.ses-input.ses-input.ses-input :is(input, textarea) { display: block; width: 100%; min-height: 44px; margin: 0; padding: 10px 12px; border: 1px solid var(--gray-a6); border-radius: 10px; background: var(--color-panel-solid); color: var(--gray-12); font: inherit; font-size: 16px; line-height: 22px; resize: vertical; }
+.ses-input input:focus-visible, .ses-input textarea:focus-visible { outline: 2px solid var(--accent-8); }
+.ses-delete { width: 100%; margin-top: 32px; }
+.ses-actions { display: flex; gap: 8px; margin-top: 20px; }
+
+.ses-picker { max-height: 50vh; margin-top: 12px; overflow-y: auto; }
+.ses-pick { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 6px 4px; border-bottom: 1px solid var(--gray-a4); cursor: pointer; }
+.ses-pick input { flex: 0 0 auto; width: 22px; height: 22px; margin: 0; accent-color: var(--accent-9); }
+.ses-pick-name { flex: 1; min-width: 0; font-size: 16px; line-height: 22px; font-weight: 500; }
+
+/* Sits above everything in guest view; pages below it start lower */
+.guest-bar { position: sticky; top: 0; z-index: 40; display: flex; align-items: center; justify-content: space-between; height: calc(44px + env(safe-area-inset-top, 0px)); padding: env(safe-area-inset-top, 0px) 16px 0; background: var(--accent-9); color: #fff; font-size: 14px; font-weight: 600; }
+.guest-bar button { height: 44px; margin: 0; padding: 0 0 0 16px; border: 0; background: none; color: inherit; font: inherit; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.guest-bar + .ses-page { min-height: calc(100vh - 44px); }
+.guest-bar + .ses-page .ses-bar { top: calc(44px + env(safe-area-inset-top, 0px)); padding-top: 8px; }
+
+/* What is known about the version on show, on the white of the page */
+.version-info { display: flex; align-items: center; gap: 8px; min-height: 44px; margin: 8px 8px 0; font-size: 14px; line-height: 20px; color: #60646c; }
+.score-head .version-info { flex: 0 0 auto; margin: 0; }
+.score-head .version-info > span { display: none; }
+.version-info > span { flex: 1; min-width: 0; }
+.version-info .ctl-button { flex: 0 0 auto; padding: 0 14px; background: #f0f0f3; color: #1c2024; }
+.version-info .ctl-button.is-on { background: var(--accent-9); color: #fff; }

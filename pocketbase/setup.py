@@ -10,6 +10,7 @@ Usage:
 `import` keeps every record's id, so song links and the settings each browser
 keeps per song carry straight over. It skips records and files already there.
 """
+import getpass
 import json
 import mimetypes
 import os
@@ -72,8 +73,13 @@ COLLECTIONS = [
         # MusicXML scores for the tune: plain .musicxml/.xml or compressed .mxl
         file_field("notation", max_select=20, max_size=20_000_000),
         json_field("stems"), json_field("bookmarks"), json_field("scroll_map"),
-        text("status", 20), text("folder_id", 100), *timestamps()],
+        text("status", 20), text("folder_id", 100),
+        # How commonly it is played, where it came from, and notes and votes on its versions
+        text("commonness", 20), json_field("origins"), json_field("tune_versions"), *timestamps()],
      "indexes": ["CREATE INDEX idx_texts_created_at ON texts (created_at)"]},
+    # A session: what it says about itself, and its songs in sets
+    {"name": "sessions", "type": "base", **rules(), "fields": [
+        ID_FIELD, text("name", 200, required=True), json_field("details"), json_field("sets"), *timestamps()]},
     {"name": "tags", "type": "base", **rules(), "fields": [
         ID_FIELD, text("name", 200, required=True), *timestamps()]},
     {"name": "folders", "type": "base", **rules(), "fields": [
@@ -123,7 +129,8 @@ def request(method, path, token=None, body=None, raw=None, content_type=None):
 
 def admin_token():
     status, body = request("POST", "/api/collections/_superusers/auth-with-password", body={
-        "identity": os.environ["PB_ADMIN_EMAIL"], "password": os.environ["PB_ADMIN_PASSWORD"]})
+        "identity": os.environ.get("PB_ADMIN_EMAIL") or input("PocketBase admin email: "),
+        "password": os.environ.get("PB_ADMIN_PASSWORD") or getpass.getpass("PocketBase admin password: ")})
     if status != 200:
         sys.exit(f"Could not sign in as the PocketBase admin: {status} {body}")
     return body["token"]
@@ -135,7 +142,10 @@ def schema(token):
         if status == 200:
             # Keep the ids PocketBase gave existing fields, so nothing is dropped and re-added
             by_name = {f["name"]: f for f in existing["fields"]}
-            spec = {**spec, "fields": [{**by_name.get(f["name"], {}), **f} for f in spec["fields"]]}
+            listed = {f["name"] for f in spec["fields"]}
+            # A field added by hand is not in the list above, and must not be dropped for it
+            extra = [f for f in existing["fields"] if f["name"] not in listed]
+            spec = {**spec, "fields": [{**by_name.get(f["name"], {}), **f} for f in spec["fields"]] + extra}
             status, body = request("PATCH", f"/api/collections/{existing['id']}", token, spec)
         else:
             status, body = request("POST", "/api/collections", token, spec)

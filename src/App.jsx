@@ -3,6 +3,8 @@ import { Theme } from '@radix-ui/themes';
 import HomePage from './components/HomePage';
 import TextMemorisationApp from './components/TextMemorisationApp';
 import SignIn from './components/SignIn';
+import SessionsPage, { GuestBar } from './components/SessionsPage';
+import SessionPage from './components/SessionPage';
 import { getText, getCachedTags } from './utils/storage';
 import { isSignedIn, onAuthChange } from './utils/db';
 import { markOpened } from './utils/recentlyOpened';
@@ -44,10 +46,18 @@ class ErrorBoundary extends React.Component {
 //   /                -> home, all songs
 //   /tag/<tagId>     -> home, filtered to one tag
 //   /song/<songId>   -> practice view for that song
+//   /sessions        -> every session
+//   /session/<id>    -> one session
+// A song opened from a session carries ?version=<the version it plays>.
 // /folder/<id> still resolves, so links made before tags keep working.
-const parseRoute = (pathname) => {
+const parseRoute = (path) => {
+  const { pathname, searchParams } = new URL(path, window.location.origin);
   const song = pathname.match(/^\/song\/([^/]+)\/?$/);
-  if (song) return { view: 'practice', songId: decodeURIComponent(song[1]) };
+  if (song) return { view: 'practice', songId: decodeURIComponent(song[1]), versionId: searchParams.get('version') };
+
+  if (/^\/sessions\/?$/.test(pathname)) return { view: 'sessions' };
+  const session = pathname.match(/^\/session\/([^/]+)\/?$/);
+  if (session) return { view: 'session', sessionId: decodeURIComponent(session[1]), isNew: searchParams.has('new') };
 
   const tag = pathname.match(/^\/(?:tag|folder)\/([^/]+)\/?$/);
   if (tag) return { view: 'home', tagId: decodeURIComponent(tag[1]) };
@@ -59,7 +69,7 @@ function App() {
   const [signedIn, setSignedIn] = useState(isSignedIn);
   useEffect(() => onAuthChange(setSignedIn), []);
 
-  const [route, setRoute] = useState(() => parseRoute(window.location.pathname));
+  const [route, setRoute] = useState(() => parseRoute(window.location.href));
   const [currentText, setCurrentText] = useState(null);
   const [notFoundSongId, setNotFoundSongId] = useState(null);
   const [isLoading, setIsLoading] = useState(() => {
@@ -70,6 +80,15 @@ function App() {
     const saved = localStorage.getItem('darkMode');
     return saved ? JSON.parse(saved) : false;
   });
+
+  // Seeing the app as a guest would. This is a view, not a lock: there is one
+  // account, and it is the admin's.
+  const [isGuest, setIsGuest] = useState(() => sessionStorage.getItem('guestView') === 'on');
+  const viewAsGuest = (isOn) => {
+    setIsGuest(isOn);
+    if (isOn) sessionStorage.setItem('guestView', 'on');
+    else sessionStorage.removeItem('guestView');
+  };
 
   const navigate = (path, { replace = false } = {}) => {
     if (replace) {
@@ -82,7 +101,7 @@ function App() {
 
   // Back/forward navigation
   useEffect(() => {
-    const onPopState = () => setRoute(parseRoute(window.location.pathname));
+    const onPopState = () => setRoute(parseRoute(window.location.href));
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
   }, []);
@@ -151,6 +170,19 @@ function App() {
     navigate(`/song/${encodeURIComponent(text.id)}`);
   };
 
+  const openSession = (id, { isNew = false } = {}) => navigate(`/session/${encodeURIComponent(id)}${isNew ? '?new' : ''}`);
+
+  const openSessionSong = (song, versionId) => {
+    setCurrentText(song);
+    navigate(`/song/${encodeURIComponent(song.id)}${versionId ? `?version=${encodeURIComponent(versionId)}` : ''}`);
+  };
+
+  // Up one level, by going back when that is where we came from
+  const leaveTo = (path) => () => {
+    if (window.history.state?.appNav) window.history.back();
+    else navigate(path, { replace: true });
+  };
+
   const handleSelectTag = (tagId) => {
     navigate(tagId === 'all' ? '/' : `/tag/${encodeURIComponent(tagId)}`);
   };
@@ -162,7 +194,7 @@ function App() {
     if (window.history.state?.appNav) {
       window.history.back();
     } else {
-      const tagId = currentText?.tagIds?.[0];
+      const tagId = !isGuest && currentText?.tagIds?.[0];
       navigate(tagId ? `/tag/${encodeURIComponent(tagId)}` : '/', { replace: true });
     }
     // currentText stays cached so revisiting the same song skips the refetch
@@ -231,8 +263,28 @@ function App() {
   return (
     <Theme appearance={isDarkMode ? 'dark' : 'light'} accentColor="blue" radius="medium" scaling="100%">
     <ErrorBoundary>
-      {!isPractice ? (
+      {isGuest && <GuestBar onLeave={() => viewAsGuest(false)} />}
+      {route.view === 'session' ? (
+        <SessionPage
+          key={route.sessionId}
+          sessionId={route.sessionId}
+          isNew={route.isNew}
+          isGuest={isGuest}
+          onBack={leaveTo('/sessions')}
+          onOpenSong={openSessionSong}
+          onViewAsGuest={() => viewAsGuest(true)}
+        />
+      ) : route.view === 'sessions' || (isGuest && !isPractice) ? (
+        // A guest has the sessions and what is in them, and nothing else
+        <SessionsPage
+          isGuest={isGuest}
+          onOpen={openSession}
+          onBack={leaveTo('/')}
+          onViewAsGuest={() => viewAsGuest(true)}
+        />
+      ) : !isPractice ? (
         <HomePage
+          onOpenSessions={() => navigate('/sessions')}
           onPracticeText={handlePracticeText}
           selectedTagId={route.tagId}
           onSelectTag={handleSelectTag}
@@ -241,6 +293,9 @@ function App() {
         />
       ) : (
         <TextMemorisationApp
+          key={isGuest ? 'guest' : 'admin'}
+          isGuest={isGuest}
+          openVersionId={route.versionId}
           initialText={currentText?.content || ''}
           textData={currentText}
           onExit={handleExitPractice}
