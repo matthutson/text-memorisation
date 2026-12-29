@@ -112,7 +112,7 @@ class Query {
     if (this.sort) options.sort = this.sort;
     if (!ALL_COLUMNS(this.columns)) options.fields = this.columns.replace(/\s/g, '');
     if (this.max) return (await collection.getList(1, this.max, { ...options, skipTotal: true })).items;
-    return collection.getFullList({ batch: 500, ...options });
+    return collection.getFullList({ batch: 1000, ...options });
   }
 
   async run() {

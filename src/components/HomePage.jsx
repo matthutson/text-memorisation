@@ -41,6 +41,7 @@ import { exportCard } from '../utils/printCard';
 import { songPath, wantsNewTab } from '../utils/songLinks';
 import { countFor as tallyFor, forgetPractice, loadTally } from '../utils/practiceTally';
 import { PRACTICE_MINUTES } from '../hooks/usePracticeSession';
+import { useGrowingList } from '../hooks/useGrowingList';
 import { loadOpened } from '../utils/recentlyOpened';
 import { CommonnessMenu } from './Commonness';
 import OriginsDialog from './OriginsDialog';
@@ -197,6 +198,7 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
     return stored && SORTS[stored] ? stored : 'opened';
   });
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
+  const [openGroups, setOpenGroups] = useState({});
   // Cards to browse by, or the player to put a folder on with
   const [viewMode, setViewMode] = useState(() => localStorage.getItem(VIEW_STORAGE_KEY) || 'cards');
   // How many times each song has been opened to practise
@@ -285,22 +287,29 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
     return groups;
   }, [tags]);
 
-  // A tag stands for itself and everything under it
-  const tagScope = (tagId) => {
-    const scope = new Set([tagId]);
-    const walk = (id) => (subgroupsOf[id] || []).forEach(child => { scope.add(child.id); walk(child.id); });
-    walk(tagId);
-    return scope;
-  };
-
-  const inTag = (song, tagId) => {
-    if (tagId === 'all') return true;
-    if (tagId === 'untagged') return (song.tagIds || []).length === 0;
-    const scope = tagScope(tagId);
-    return (song.tagIds || []).some(id => scope.has(id));
-  };
-
-  const countFor = (tagId) => songs.filter(song => inTag(song, tagId)).length;
+  // A tag stands for itself and everything under it, so a song counts towards
+  // its own tags and each one above them
+  const { inTag, countFor } = useMemo(() => {
+    const above = {};
+    for (const [id, children] of Object.entries(subgroupsOf)) children.forEach(child => { above[child.id] = id; });
+    const lineage = {};
+    const lineOf = (id) => {
+      if (!lineage[id]) lineage[id] = [id, ...(above[id] ? lineOf(above[id]) : [])];
+      return lineage[id];
+    };
+    const isIn = (song, tagId) => {
+      if (tagId === 'all') return true;
+      if (tagId === 'untagged') return (song.tagIds || []).length === 0;
+      return (song.tagIds || []).some(id => lineOf(id).includes(tagId));
+    };
+    const counts = { all: songs.length, untagged: 0 };
+    songs.forEach(song => {
+      const ids = song.tagIds || [];
+      if (!ids.length) counts.untagged++;
+      new Set(ids.flatMap(lineOf)).forEach(id => { counts[id] = (counts[id] || 0) + 1; });
+    });
+    return { inTag: isIn, countFor: (tagId) => counts[tagId] || 0 };
+  }, [songs, subgroupsOf]);
 
   // Search covers the title, the artist and the song's tag names
   const visibleSongs = useMemo(() => {
@@ -317,9 +326,8 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
       .filter(song => HAVING.every(item => !having.includes(item.id) || item.has(song)))
       .filter(song => level === 'all' || commonnessOf(song)?.id === level)
       .sort((a, b) => (SORTS[sortKey] || SORTS.opened).compare(a, b, tally, opened));
-    // inTag reads the groups, which follow the tags
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [songs, search, selectedTagId, sortKey, kind, level, having, tagsById, tally, opened, subgroupsOf]);
+  }, [songs, search, selectedTagId, sortKey, kind, level, having, tagsById, tally, opened, inTag]);
+  const { drawn: drawnSongs, moreRef } = useGrowingList(visibleSongs);
 
   // The player can only play what has a backing track; the rest are counted
   // at the foot of the queue rather than sitting in it as dead ends
@@ -643,9 +651,12 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
   );
 
   const placed = new Set(Object.values(subgroupsOf).flat().map(tag => tag.id));
+  // A group is folded until it is opened, or something in it is chosen
+  const holdsChosen = (tag) => (subgroupsOf[tag.id] || []).some(child => child.id === selectedTagId || holdsChosen(child));
+  const isOpenGroup = (tag) => openGroups[tag.id] ?? holdsChosen(tag);
   const withSubgroups = (tag, depth) => [
-    { ...tag, depth, label: leafName(tag.name) },
-    ...(subgroupsOf[tag.id] || []).flatMap(child => withSubgroups(child, depth + 1))
+    { ...tag, depth, label: leafName(tag.name), isGroup: Boolean(subgroupsOf[tag.id]), isOpen: isOpenGroup(tag) },
+    ...(isOpenGroup(tag) ? subgroupsOf[tag.id] || [] : []).flatMap(child => withSubgroups(child, depth + 1))
   ];
   const filters = [
     { id: 'all', name: 'All songs', label: 'All songs', depth: 0 },
@@ -701,6 +712,17 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
               {filter.label}
             </Text>
             <Flex align="center" gap="1">
+              {filter.isGroup && (
+                <button
+                  type="button"
+                  className={`home-fold${filter.isOpen ? ' is-open' : ''}`}
+                  aria-expanded={filter.isOpen}
+                  aria-label={`Groups in ${filter.label}`}
+                  onClick={(event) => { event.stopPropagation(); setOpenGroups(groups => ({ ...groups, [filter.id]: !filter.isOpen })); }}
+                >
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>
+                </button>
+              )}
               <Text size="1" color="gray" style={{ fontVariantNumeric: 'tabular-nums' }}>{count}</Text>
               {isRealTag && (
                 <DropdownMenu.Root>
@@ -997,7 +1019,7 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
             </Flex>
           ) : viewMode === 'list' ? (
             <Card size="1" style={{ padding: 0 }}>
-              {visibleSongs.map((song, index) => (
+              {drawnSongs.map((song, index) => (
                 <Flex
                   key={song.id}
                   align="center"
@@ -1024,7 +1046,7 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
             </Card>
           ) : (
             <Grid columns={{ initial: '1', xs: '2', md: '3', xl: '4' }} gap="3">
-              {visibleSongs.map(song => (
+              {drawnSongs.map(song => (
                 <Card key={song.id} size="2" className="home-song home-card">
                   <Flex align="start" gap="2">
                     <Box style={{ flex: 1, minWidth: 0 }}>
@@ -1042,6 +1064,7 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
               ))}
             </Grid>
           )}
+          {drawnSongs.length < visibleSongs.length && <div ref={moreRef} style={{ height: 1 }} />}
           </>
           )}
         </Box>
@@ -1322,6 +1345,9 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
         .home-list-row .home-status { width: 108px; }
         .home-kinds { max-width: 420px; margin-bottom: 16px; }
         .home-kinds .ctl-button { flex: 1; }
+        .home-fold { display: flex; align-items: center; justify-content: center; width: 44px; height: 36px; margin: -4px 0; border: 0; background: none; color: var(--gray-11); cursor: pointer; }
+        .home-fold svg { transition: transform 0.15s; }
+        .home-fold.is-open svg { transform: rotate(90deg); }
         .home-having { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
         .home-having .ctl-button { padding: 0 14px; gap: 8px; }
         .home-search .home-filter { width: 44px; height: 44px; flex: none; }

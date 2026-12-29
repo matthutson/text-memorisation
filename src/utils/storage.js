@@ -55,7 +55,40 @@ const clearOldCaches = () => {
 };
 
 // Synchronous cache getters — return cached data instantly (or null if no cache)
-export const getCachedTexts = () => getCache('texts_all')?.data || null;
+export const getCachedTexts = () => getCachedList()?.data || null;
+
+// The whole list has to fit in the few megabytes a phone gives a site, and it
+// has thousands of tunes in it, so a song is kept without what it does not have
+// and its scores as only their file names.
+const packText = (text) => {
+  const kept = {};
+  for (const [key, value] of Object.entries(text)) {
+    const isNothing = value === null || value === undefined || value === '' || (typeof value === 'object' && !Object.keys(value).length);
+    if (!isNothing && !(key === 'status' && value === 'new') && !(key === 'folderId' && value === 'default')) kept[key] = value;
+  }
+  if (kept.scores) kept.scores = kept.scores.map(score => score.file || score);
+  return kept;
+};
+const unpackText = (kept) => ({
+  commonness: '', origins: null, tuneVersions: {}, content: '', artist: '', status: 'new', folderId: 'default',
+  stems: [], scrollMap: [], tagIds: [],
+  ...kept,
+  scores: (kept.scores || []).map(score => (typeof score === 'string' ? storedScore(kept.id, score) : score))
+});
+const LIST_KEY = 'texts_all.v2';
+const LIST_CHANGED = 'texts_all.changed';
+localStorage.removeItem('cache_texts_all'); // how it was kept before
+// Unpacked once, however often it is asked for
+let unpacked = null;
+const getCachedList = () => {
+  const cached = getCache(LIST_KEY);
+  if (!cached) return null;
+  if (unpacked?.timestamp !== cached.timestamp) unpacked = { timestamp: cached.timestamp, data: cached.data.map(unpackText) };
+  return { data: unpacked.data, isStale: cached.isStale || localStorage.getItem(LIST_CHANGED) !== null };
+};
+// After a change the list is fetched again, but the old one is still there to
+// look at while it comes
+const invalidateList = () => localStorage.setItem(LIST_CHANGED, '1');
 
 // ---- Tag operations ----
 //
@@ -137,7 +170,7 @@ export const updateTag = async (id, name) => {
   }
 
   invalidateCache('tags');
-  invalidateCache('texts_all');
+  invalidateList();
   return mapTag(data);
 };
 
@@ -153,7 +186,7 @@ export const deleteTag = async (id) => {
   }
 
   invalidateCache('tags');
-  invalidateCache('texts_all');
+  invalidateList();
 };
 
 /** Replace the whole tag set for one song */
@@ -179,15 +212,16 @@ export const setTextTags = async (textId, tagIds) => {
     }
   }
 
-  invalidateCache('texts_all');
+  invalidateList();
   invalidateCache(`text_${textId}`);
 };
 
-/** Map of text id -> tag ids */
-const getTagsByText = async () => {
+/** Map of text id -> tag ids, for every song or just one */
+const getTagsByText = async (textId) => {
   if (tagsTableMissing) return null;
 
-  const { data, error } = await db.from('text_tags').select('text_id, tag_id');
+  const links = db.from('text_tags').select('text_id, tag_id');
+  const { data, error } = await (textId ? links.eq('text_id', textId) : links);
   if (error) {
     if (isMissingTable(error)) tagsTableMissing = true;
     else console.error('Error fetching tag links:', error);
@@ -242,17 +276,19 @@ const scoreName = (fileName) => fileName
   .replace(/[_]+/g, ' ')
   .trim() || 'Score';
 
+const storedScore = (textId, file) => ({
+  id: file,
+  name: scoreName(file),
+  url: `${POCKETBASE_URL}/api/files/texts/${encodeURIComponent(textId)}/${encodeURIComponent(file)}`,
+  file
+});
+
 /**
  * Every score kept for a song: the MusicXML files uploaded to it, and the one
  * score songs could hold before there could be several.
  */
 const scoresOf = (text) => {
-  const scores = (Array.isArray(text.notation) ? text.notation : []).map(file => ({
-    id: file,
-    name: scoreName(file),
-    url: `${POCKETBASE_URL}/api/files/texts/${encodeURIComponent(text.id)}/${encodeURIComponent(file)}`,
-    file
-  }));
+  const scores = (Array.isArray(text.notation) ? text.notation : []).map(file => storedScore(text.id, file));
   if (text.music_xml) scores.unshift({ id: 'inline', name: 'Score', xml: text.music_xml });
   return scores;
 };
@@ -306,7 +342,7 @@ export const saveSongFacts = async (id, facts) => {
   writeLocal(FACTS_KEY, store);
 
   invalidateCache(`text_${id}`);
-  invalidateCache('texts_all');
+  invalidateList();
 };
 
 const promoteFacts = async (rows) => {
@@ -346,21 +382,19 @@ const mapText = (text) => ({
 });
 
 export const getTexts = async () => {
-  const cacheKey = 'texts_all';
-  const cached = getCache(cacheKey);
+  const cached = getCachedList();
   if (cached && !cached.isStale) return cached.data;
 
-  const { data, error } = await db
-    .from('texts')
-    .select('*')
-    .order('created_at', { ascending: false });
+  const [{ data, error }, tagsByText] = await Promise.all([
+    db.from('texts').select('*').order('created_at', { ascending: false }),
+    getTagsByText()
+  ]);
 
   if (error) {
     console.error('Error fetching texts:', error);
     return cached?.data || [];
   }
 
-  const tagsByText = await getTagsByText();
   const result = data.map(row => {
     const text = mapText(row);
     // Before the migration the old folder stands in as the song's one tag
@@ -369,7 +403,8 @@ export const getTexts = async () => {
       : (row.folder_id && row.folder_id !== 'default' ? [row.folder_id] : []);
     return text;
   });
-  setCache(cacheKey, result);
+  localStorage.removeItem(LIST_CHANGED);
+  setCache(LIST_KEY, result.map(packText));
   promoteFacts(data).catch(problem => console.warn('Song notes stay in this browser for now:', problem?.message || problem));
   return result;
 };
@@ -391,11 +426,11 @@ export const getText = async (id, { refresh = false } = {}) => {
     if (cached?.data) return cached.data;
     // A song opened in a new tab has no copy of its own yet, but the song
     // list kept from the last visit has every song in it
-    return getCache('texts_all')?.data?.find(text => text.id === id) || null;
+    return getCachedTexts()?.find(text => text.id === id) || null;
   }
 
   const result = mapText(data);
-  const tagsByText = await getTagsByText();
+  const tagsByText = await getTagsByText(id);
   result.tagIds = tagsByText
     ? (tagsByText[data.id] || [])
     : (data.folder_id && data.folder_id !== 'default' ? [data.folder_id] : []);
@@ -443,7 +478,7 @@ export const createText = async ({
 
   const result = mapText(data);
   result.tagIds = tagIds;
-  invalidateCache('texts_all');
+  invalidateList();
   return result;
 };
 
@@ -489,7 +524,7 @@ export const updateText = async (id, updates) => {
 
   const result = mapText(data);
   invalidateCache(`text_${id}`);
-  invalidateCache('texts_all');
+  invalidateList();
   return result;
 };
 
@@ -509,7 +544,7 @@ export const deleteText = async (id) => {
   }
 
   invalidateCache(`text_${id}`);
-  invalidateCache('texts_all');
+  invalidateList();
 };
 
 // ---- Backing track jobs ----
@@ -573,7 +608,7 @@ export const getJobForText = async (textId) => {
 export const addScore = async (textId, file) => {
   const record = await pb.collection('texts').update(textId, { 'notation+': file, updated_at: Date.now() });
   invalidateCache(`text_${textId}`);
-  invalidateCache('texts_all');
+  invalidateList();
   return mapText(record);
 };
 
@@ -582,7 +617,7 @@ export const removeScore = async (textId, score) => {
   const changes = score.file ? { 'notation-': [score.file] } : { music_xml: '' };
   const record = await pb.collection('texts').update(textId, { ...changes, updated_at: Date.now() });
   invalidateCache(`text_${textId}`);
-  invalidateCache('texts_all');
+  invalidateList();
   return mapText(record);
 };
 

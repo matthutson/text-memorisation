@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { Dialog } from '@radix-ui/themes';
 import { ControlButton } from './Controls';
 import { CommonnessLabel } from './Commonness';
+import { useGrowingList } from '../hooks/useGrowingList';
 import { COMMONNESS, commonnessOf } from '../data/commonness';
 
 /** Choose songs from the library to put in a set, the best known first */
@@ -18,6 +19,8 @@ export default function SongPicker({ songs, inSession, setName, isOpen, onOpenCh
       .sort((a, b) => order(a) - order(b) || a.title.localeCompare(b.title));
   }, [songs, search]);
 
+  const { drawn, moreRef } = useGrowingList(shown);
+
   const close = (open) => {
     if (!open) { setChosen([]); setSearch(''); }
     onOpenChange(open);
@@ -29,7 +32,7 @@ export default function SongPicker({ songs, inSession, setName, isOpen, onOpenCh
         <Dialog.Title>Add tunes or songs to {setName}</Dialog.Title>
         <div className="ses-input"><input type="search" placeholder="Search" aria-label="Search tunes and songs" value={search} onChange={event => setSearch(event.target.value)} /></div>
         <div className="ses-picker">
-          {shown.map(song => {
+          {drawn.map(song => {
             const at = chosen.indexOf(song.id);
             return (
               <label key={song.id} className="ses-pick">
@@ -46,6 +49,7 @@ export default function SongPicker({ songs, inSession, setName, isOpen, onOpenCh
               </label>
             );
           })}
+          {drawn.length < shown.length && <div ref={moreRef} style={{ height: 1 }} />}
           {shown.length === 0 && <p className="ses-text">Nothing matches “{search}”</p>}
         </div>
         <div className="ses-actions">
