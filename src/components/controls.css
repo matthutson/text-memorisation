@@ -126,18 +126,45 @@
 .score-transport .ctl-button { padding: 0; }
 .score-transport .ctl-value { min-width: 40px; }
 
-/* On a phone the settings lie over the page they change, so the page shows
-   through them, and while a size is being changed all but that control fades */
+/* On a phone the settings lie over the page they change. The panel is solid,
+   and while a size is being changed it clears away to leave only that control,
+   floating over the page, then comes back once the control has been left alone. */
 @media (max-width: 767px) {
-  .practice-settings.ctl-grid { background: color-mix(in srgb, var(--color-panel-solid) 84%, transparent); transition: background 150ms; }
-  /* White paper shows through far more strongly than dark */
-  .practice-settings.ctl-grid[data-over='paper']:not(.is-previewing) { background: color-mix(in srgb, var(--color-panel-solid) 94%, transparent); }
-  .practice-settings .ctl-label, .practice-settings .ctl-note { color: var(--gray-12); }
-  .practice-settings .ctl-row, .practice-settings .ctl-button, .practice-settings .ctl-number { background: var(--gray-3); }
-  .practice-settings .ctl-row .ctl-button:not(.is-on) { background: transparent; }
-  .practice-settings .ctl-button.is-on { background: var(--accent-9); }
-  .practice-settings .ctl-field { transition: opacity 150ms; }
-  .practice-settings.ctl-grid.is-previewing { background: transparent; border-color: transparent; box-shadow: none; }
-  .practice-settings.is-previewing > :not(.is-active) { opacity: 0.05; }
-  .practice-settings .ctl-field.is-active { border-radius: 10px; background: var(--color-panel-solid); box-shadow: 0 0 0 6px var(--color-panel-solid), 0 4px 20px 6px rgba(0, 0, 0, 0.3); }
+  .practice-settings.ctl-grid {
+    --settle: 320ms cubic-bezier(0.2, 0, 0, 1);
+    transition: background-color var(--settle), border-color var(--settle), box-shadow var(--settle),
+      opacity 180ms ease-out, transform 220ms cubic-bezier(0.2, 0, 0, 1), visibility 0s;
+  }
+  .practice-settings.ctl-grid:not(.is-open) {
+    visibility: hidden;
+    opacity: 0;
+    transform: translateY(-8px);
+    transition-delay: 0s, 0s, 0s, 0s, 0s, 180ms;
+  }
+  .practice-settings .ctl-field { position: relative; isolation: isolate; transition: opacity var(--settle); }
+  /* The card a control floats on. It is there before the panel starts to go and
+     stays until the panel is back, so the page never flashes through it. */
+  .practice-settings .ctl-field::before {
+    content: '';
+    position: absolute;
+    z-index: -1;
+    inset: -8px;
+    border-radius: 16px;
+    background: var(--color-panel-solid);
+    opacity: 0;
+    transition: opacity 0s 320ms, box-shadow var(--settle);
+  }
+  .practice-settings .ctl-field.is-active { z-index: 1; }
+  .practice-settings .ctl-field.is-active::before {
+    opacity: 1;
+    box-shadow: 0 0 0 1px var(--gray-a5), 0 3px 10px rgba(0, 0, 0, 0.22);
+    transition-delay: 0s, 0s;
+  }
+  .practice-settings.ctl-grid.is-previewing { --settle: 200ms ease-out; background-color: transparent; border-color: transparent; box-shadow: none; }
+  /* What cannot be seen cannot be pressed: a tap there brings the panel back */
+  .practice-settings.is-previewing > :not(.is-active) { opacity: 0; pointer-events: none; }
+}
+/* Fades stay when less motion is asked for; only the slide goes */
+@media (max-width: 767px) and (prefers-reduced-motion: reduce) {
+  .practice-settings.ctl-grid:not(.is-open) { transform: none; }
 }

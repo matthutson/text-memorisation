@@ -1414,7 +1414,6 @@ export default function TextMemorisationApp({ initialText = '', isGuest = false,
                     border-bottom: 1px solid var(--gray-a5);
                     box-shadow: 0 12px 24px rgba(0, 0, 0, 0.25);
                   }
-                  .practice-settings:not(.is-open) { display: none; }
                 }
               `}</style>
 
@@ -1496,7 +1495,7 @@ export default function TextMemorisationApp({ initialText = '', isGuest = false,
               </div>
 
               {currentTab === 'music' && activeScore && (
-                <SettingsPanel data-over="paper" id="practice-settings" isOpen={isControlsExpanded}>
+                <SettingsPanel id="practice-settings" isOpen={isControlsExpanded}>
                   <ScoreSettings
                     view={scoreView}
                     transpose={scoreTranspose}

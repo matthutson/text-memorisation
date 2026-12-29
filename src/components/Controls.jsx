@@ -28,7 +28,10 @@ export const SettingsPanel = ({ isOpen, children, ...props }) => {
   };
   return (
     <Preview.Provider value={{ active, touch }}>
-      <div className={`practice-settings ctl-grid${isOpen ? ' is-open' : ''}${active ? ' is-previewing' : ''}`} {...props}>
+      <div className={`practice-settings ctl-grid${isOpen ? ' is-open' : ''}${active ? ' is-previewing' : ''}`}
+        onClick={(event) => { if (event.target === event.currentTarget) touch(null); }}
+        {...props}
+      >
         {children}
       </div>
     </Preview.Provider>
