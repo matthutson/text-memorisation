@@ -48,6 +48,9 @@ import { CommonnessMenu } from './Commonness';
 import OriginsDialog from './OriginsDialog';
 import FilterSheet from './FilterSheet';
 import StarterShelf from './StarterShelf';
+import WhyDialog from './WhyDialog';
+import { StatusItems } from './StatusMenu';
+import { groupMine, markStatus, mightLike, statusOf } from '../utils/myTunes';
 import { findStarters } from '../data/starters';
 import { commonnessOf } from '../data/commonness';
 import { FACETS, NO_FILTERS, passes, facetReader } from '../data/facets';
@@ -64,7 +67,8 @@ const VIEW_STORAGE_KEY = 'homeView';
 const KINDS = [
   { id: 'all', label: 'Everything', includes: () => true },
   { id: 'songs', label: 'Songs', includes: (song) => !isTuneOnly(song) },
-  { id: 'tunes', label: 'Tunes', includes: isTuneOnly }
+  { id: 'tunes', label: 'Tunes', includes: isTuneOnly },
+  { id: 'mine', label: 'Mine', includes: (song) => Boolean(statusOf(song)) }
 ];
 
 const VIEWS = [
@@ -139,6 +143,7 @@ const icons = {
       <line x1="3" y1="6" x2="21" y2="6" /><line x1="3" y1="12" x2="21" y2="12" /><line x1="3" y1="18" x2="21" y2="18" />
     </>
   ),
+  heart: <path d="M12 20s-8-4.9-8-10.5A4.5 4.5 0 0 1 12 7a4.5 4.5 0 0 1 8 2.5C20 15.100 12 20 12 20z" />,
   book: <path d="M12 6c-2-1.5-5-2-8-2v14c3 0 6 .5 8 2 2-1.5 5-2 8-2V4c-3 0-6 .5-8 2zM12 6v14" />,
   // The practice tally: bars of different heights, read at a glance
   chart: (
@@ -496,6 +501,21 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
     track('song.print', 'list');
   };
 
+  const setStatus = async (song, next) => {
+    const previous = song.status;
+    const put = (value) => setSongs(list => list.map(item => (item.id === song.id ? { ...item, status: value } : item)));
+    put(next || 'new');
+    markStatus(song.id);
+    track('song.status', next || 'off');
+    try {
+      await updateText(song.id, { status: next || 'new' });
+    } catch (error) {
+      console.error('[HomePage] Could not save the list:', error);
+      put(previous);
+      alert('That couldn’t be saved. Check the connection and try again.');
+    }
+  };
+
   const setCommonness = async (song, next) => {
     const previous = song.commonness;
     const put = (value) => setSongs(list => list.map(item => (item.id === song.id ? { ...item, commonness: value } : item)));
@@ -582,7 +602,12 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
 
   // Only for somebody looking around: once something is asked for, that is all there is
   const starters = useMemo(() => findStarters(songs).filter(({ song }) => kind.includes(song)), [songs, kind]);
-  const hasShelf = isShelfShown && starters.length > 0 && !search && !activeFilters.length && selectedTagId === 'all';
+  const suggestions = useMemo(
+    () => (kind.id === 'mine' && !query && tuneNotes ? mightLike(songs, facetsOf, tuneNotes.sameTune) : []),
+    [kind, query, songs, facetsOf, tuneNotes]
+  );
+  const [isWhyOpen, setIsWhyOpen] = useState(false);
+  const hasShelf = isShelfShown && kind.id !== 'mine' && starters.length > 0 && !search && !activeFilters.length && selectedTagId === 'all';
 
   // ---- Rendering ----
 
@@ -597,6 +622,10 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
         <DropdownMenu.Item onSelect={() => openEditSong(song)}>Edit</DropdownMenu.Item>
         <DropdownMenu.Item onSelect={() => openSongInNewTab(song)}>Open in new tab</DropdownMenu.Item>
         <DropdownMenu.Item onSelect={() => setOriginsSong(song)}>Origins</DropdownMenu.Item>
+        <DropdownMenu.Sub>
+          <DropdownMenu.SubTrigger>My list{statusOf(song) ? `: ${statusOf(song).label}` : ''}</DropdownMenu.SubTrigger>
+          <DropdownMenu.SubContent><StatusItems song={song} onChange={setStatus} /></DropdownMenu.SubContent>
+        </DropdownMenu.Sub>
         <DropdownMenu.Item onSelect={() => printSong(song)}>Print a small card (A5)</DropdownMenu.Item>
         {(song.scores || []).length > 0 && (
           <DropdownMenu.Item onSelect={() => downloadTune(song)}>
@@ -686,6 +715,54 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
       {song.title}
     </a>
   );
+
+  const songList = (list) => (viewMode === 'list' ? (
+      <Card size="1" style={{ padding: 0 }}>
+        {list.map((song, index) => (
+          <Flex
+            key={song.id}
+            align="center"
+            gap="3"
+            pl="4"
+            pr="2"
+            py="2"
+            className="home-song home-list-row"
+            style={{ borderTop: index ? '1px solid var(--gray-a4)' : 'none' }}
+          >
+            <Box style={{ flex: '1 1 200px', minWidth: 0 }}>
+              <Text as="div" size="3" weight="medium" truncate>{songLink(song)}</Text>
+              {song.artist && <Text as="div" size="2" color="gray" truncate>{song.artist}</Text>}
+            </Box>
+            <Flex gap="1" wrap="wrap" className="home-list-tags" style={{ flex: '1 1 160px', minWidth: 0 }}>
+              {tagBadges(song)}
+            </Flex>
+            <Box className="home-list-tally"><TallyMarks count={tallyFor(tally, song.id)} color="var(--gray-11)" /></Box>
+            <Box className="home-list-assets">{songAssets(song)}</Box>
+            <CommonnessMenu song={song} onChange={setCommonness} />
+            {songMenu(song)}
+          </Flex>
+        ))}
+      </Card>
+    ) : (
+      <Grid columns={{ initial: '1', xs: '2', md: '3', xl: '4' }} gap="3">
+        {list.map(song => (
+          <Card key={song.id} size="2" className="home-song home-card">
+            <Flex align="start" gap="2">
+              <Box style={{ flex: 1, minWidth: 0 }}>
+                <Text as="div" size="3" weight="medium" truncate>{songLink(song)}</Text>
+                <Text as="div" size="2" color="gray" truncate>{song.artist || '\u00a0'}</Text>
+              </Box>
+              {songMenu(song)}
+            </Flex>
+            <Flex align="center" gap="2" className="home-card-foot">
+              <CommonnessMenu song={song} onChange={setCommonness} />
+              <Flex gap="1" className="home-card-tags">{tagBadges(song)}</Flex>
+              {songAssets(song)}
+            </Flex>
+          </Card>
+        ))}
+      </Grid>
+    ));
 
   const placed = new Set(Object.values(subgroupsOf).flat().map(tag => tag.id));
   // The tags at the top are the genres. A subgroup chosen at the side shows as itself.
@@ -811,6 +888,10 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
       <button type="button" className="home-side-row" onClick={() => { setIsSidebarOpen(false); explain('all'); }}>
         <Icon name="book" size={15} />
         What the words mean
+      </button>
+      <button type="button" className="home-side-row" onClick={() => { setIsSidebarOpen(false); setIsWhyOpen(true); }}>
+        <Icon name="heart" size={15} />
+        Why this exists
       </button>
       {!isShelfShown && (
         <button type="button" className="home-side-row" onClick={() => { setIsSidebarOpen(false); showShelf(true); window.scrollTo({ top: 0 }); }}>
@@ -984,7 +1065,7 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
           <Flex align="center" justify="between" mb="4" gap="3" wrap="wrap">
             <Heading size="3" color="gray" weight="medium">
               {selectedTagId === 'all'
-                ? (kind.id === 'tunes' ? 'All tunes' : 'All songs')
+                ? ({ tunes: 'All tunes', mine: 'My list' }[kind.id] || 'All songs')
                 : selectedTagId === 'untagged'
                   ? 'Untagged'
                   : leafName(tagsById[selectedTagId]?.name) || 'Songs'}
@@ -999,7 +1080,9 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
 
           {/* A new choice fades in rather than snapping */}
           <div key={`${kind.id} ${viewMode} ${selectedTagId}`} className="home-results">
-          {visibleSongs.length === 0 ? (
+          {kind.id === 'mine' && !visibleSongs.length && !search && !activeFilters.length && selectedTagId === 'all' ? (
+            <p className="mine-empty">This is for the ones you want to learn, are learning, or can already play. Open a tune and press “Add to my list”, or use the menu on any card.</p>
+          ) : visibleSongs.length === 0 ? (
             <Flex direction="column" align="center" gap="2" py="9">
               <Text size="3" color="gray">
                 {search ? `Nothing matches “${search}”` : activeFilters.length ? 'Nothing here fits all of those filters. Try taking one off' : kind.id === 'tunes' ? 'No tunes without words here yet' : 'Nothing here yet'}
@@ -1008,59 +1091,26 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
                 <Button variant="soft" onClick={openNewSong}>Add one</Button>
               )}
             </Flex>
-          ) : viewMode === 'list' ? (
-            <Card size="1" style={{ padding: 0 }}>
-              {drawnSongs.map((song, index) => (
-                <Flex
-                  key={song.id}
-                  align="center"
-                  gap="3"
-                  pl="4"
-                  pr="2"
-                  py="2"
-                  className="home-song home-list-row"
-                  style={{ borderTop: index ? '1px solid var(--gray-a4)' : 'none' }}
-                >
-                  <Box style={{ flex: '1 1 200px', minWidth: 0 }}>
-                    <Text as="div" size="3" weight="medium" truncate>{songLink(song)}</Text>
-                    {song.artist && <Text as="div" size="2" color="gray" truncate>{song.artist}</Text>}
-                  </Box>
-                  <Flex gap="1" wrap="wrap" className="home-list-tags" style={{ flex: '1 1 160px', minWidth: 0 }}>
-                    {tagBadges(song)}
-                  </Flex>
-                  <Box className="home-list-tally"><TallyMarks count={tallyFor(tally, song.id)} color="var(--gray-11)" /></Box>
-                  <Box className="home-list-assets">{songAssets(song)}</Box>
-                  <CommonnessMenu song={song} onChange={setCommonness} />
-                  {songMenu(song)}
-                </Flex>
+          ) : kind.id === 'mine' ? (
+            <>
+              {groupMine(visibleSongs).map(group => (
+                <section key={group.id} className="mine-group">
+                  <h2>{group.title}<span>{group.songs.length}</span></h2>
+                  {group.note && <p>{group.note}</p>}
+                  {songList(group.songs)}
+                </section>
               ))}
-            </Card>
-          ) : (
-            <Grid columns={{ initial: '1', xs: '2', md: '3', xl: '4' }} gap="3">
-              {drawnSongs.map(song => (
-                <Card key={song.id} size="2" className="home-song home-card">
-                  <Flex align="start" gap="2">
-                    <Box style={{ flex: 1, minWidth: 0 }}>
-                      <Text as="div" size="3" weight="medium" truncate>{songLink(song)}</Text>
-                      <Text as="div" size="2" color="gray" truncate>{song.artist || '\u00a0'}</Text>
-                    </Box>
-                    {songMenu(song)}
-                  </Flex>
-                  <Flex align="center" gap="2" className="home-card-foot">
-                    <CommonnessMenu song={song} onChange={setCommonness} />
-                    <Flex gap="1" className="home-card-tags">{tagBadges(song)}</Flex>
-                    {songAssets(song)}
-                  </Flex>
-                </Card>
-              ))}
-            </Grid>
-          )}
+              {suggestions.length > 0 && <StarterShelf title="You might like these next" starters={suggestions} link={songLink} />}
+            </>
+          ) : songList(drawnSongs)}
           {drawnSongs.length < visibleSongs.length && <div ref={moreRef} style={{ height: 1 }} />}
           </div>
           </>
           )}
         </Box>
       </Flex>
+
+      {isWhyOpen && <WhyDialog onClose={() => setIsWhyOpen(false)} />}
 
       {/* Song dialog */}
       <Dialog.Root

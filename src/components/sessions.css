@@ -125,3 +125,46 @@
 .shelf-card { position: relative; flex: 0 0 232px; display: flex; flex-direction: column; gap: 4px; padding: 16px; border: 1px solid var(--gray-a5); border-radius: 12px; background: var(--color-panel-solid); scroll-snap-align: start; }
 .shelf-card strong { font-size: 16px; line-height: 24px; font-weight: 500; }
 .shelf-card span { font-size: 14px; line-height: 20px; color: var(--gray-11); }
+.why p { margin: 0 0 16px; font-size: 17px; line-height: 28px; }
+.mine-group + .mine-group { margin-top: 32px; }
+.mine-group h2 { margin: 0 0 12px; font-size: 16px; line-height: 24px; font-weight: 600; }
+.mine-group h2 span { margin-left: 8px; font-size: 14px; font-weight: 400; color: var(--gray-11); }
+.mine-group > p { margin: -8px 0 12px; font-size: 14px; line-height: 20px; color: var(--gray-11); }
+.mine-empty { max-width: 440px; margin: 0 auto; padding: 48px 0; text-align: center; font-size: 16px; line-height: 24px; color: var(--gray-11); }
+
+/* Learning a tune: sits over the player, and takes as little of the page as it can */
+.lesson { flex-shrink: 0; padding: 0 12px 4px; border-top: 1px solid var(--gray-a5); background: var(--color-panel-solid); color: var(--gray-12); }
+.lesson-track { height: 3px; margin: 0 -12px; background: var(--gray-a4); }
+.lesson-track span { display: block; height: 100%; background: var(--accent-9); transition: width 240ms var(--ctl-ease); }
+.lesson-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-top: 4px; }
+.lesson-title { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 44px; padding: 0 4px; border: 0; background: none; color: inherit; font: inherit; font-size: 16px; text-align: left; cursor: pointer; }
+.lesson-title:focus-visible, .lesson-list button:focus-visible { outline: 2px solid var(--accent-8); border-radius: 8px; }
+.lesson .sheet-close { background: none; }
+.lesson-note { margin: 0 4px 8px; font-size: 14px; line-height: 20px; color: var(--gray-11); }
+.lesson-foot { display: flex; gap: 8px; }
+.lesson-foot .ctl-button { flex: 1 1 0; }
+.lesson-foot .ctl-button.is-on { flex-grow: 2; }
+.lesson + .player { border-top: 0; }
+.lesson-list { margin: 0; padding: 0; list-style: none; }
+.lesson-list button { width: 100%; min-height: 48px; padding: 8px 12px; border: 0; border-radius: 10px; background: none; color: inherit; font: inherit; font-size: 16px; text-align: left; cursor: pointer; }
+.lesson-list button[aria-current] { background: var(--accent-a4); color: var(--accent-11); font-weight: 600; }
+.score-tools { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 8px 0; }
+.score-tools .ctl-button { flex: 0 0 auto; padding: 0 16px; background: #f0f0f3; color: #1c2024; }
+.score-tools .ctl-button.is-main { background: var(--accent-9); color: #fff; }
+.score-tools .ctl-button:disabled { opacity: 0.5; }
+.score-stage.is-covered > * { visibility: hidden; }
+.score-stage.is-covered::after { content: 'Covered. You know more of it than you think.'; position: absolute; inset: 0; display: grid; place-items: start center; padding: 48px 24px; border-radius: 12px; background: #f0f0f3; color: #60646c; font-size: 16px; text-align: center; visibility: visible; }
+
+/* Two versions together: one over the other on a phone, side by side with room */
+.filter-sheet.is-tall { height: 900px; max-height: 92vh !important; max-height: calc(var(--sheet-room, 100dvh) * 0.94) !important; }
+.is-tall .filter-body { display: flex; flex-direction: column; padding: 0 12px 12px; }
+.compare-note { margin: 0 8px 12px; font-size: 14px; line-height: 20px; color: var(--gray-11); }
+.compare-panes { flex: 1; min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
+.compare-pane { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; border: 1px solid var(--gray-a5); border-radius: 12px; }
+.compare-head { display: flex; align-items: center; gap: 8px; padding: 8px; background: var(--gray-a2); }
+.compare-head .tp-play { position: relative; flex: 0 0 auto; display: grid; place-items: center; width: 52px; height: 44px; border: 0; }
+.compare-head select { flex: 1; min-width: 0; height: 44px; padding: 0 8px; border: 0; border-radius: 10px; background: var(--gray-a3); color: var(--gray-12); font: inherit; font-size: 16px; text-overflow: ellipsis; }
+.compare-page { flex: 1; min-height: 0; padding: 8px 4px; overflow: hidden auto; background: #fff; color: #1c2024; touch-action: pan-y; }
+.filter-foot:empty { display: none; }
+@media (min-width: 768px) { .compare-panes { grid-template: minmax(0, 1fr) / minmax(0, 1fr) minmax(0, 1fr); } }
+.mine-group + .shelf { margin-top: 32px; }

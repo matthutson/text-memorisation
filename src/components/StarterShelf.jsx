@@ -2,12 +2,12 @@ import React from 'react';
 import { Tap } from './Controls';
 
 /** A few to begin with, each with what's lovely about it. It goes when it's asked to. */
-export default function StarterShelf({ starters, link, onHide }) {
+export default function StarterShelf({ title = 'Good ones to start with', starters, link, onHide }) {
   return (
-    <section className="shelf" aria-label="Good ones to start with">
+    <section className="shelf" aria-label={title}>
       <div className="shelf-head">
-        <h2>Good ones to start with</h2>
-        <button type="button" onClick={onHide}>Hide<Tap /></button>
+        <h2>{title}</h2>
+        {onHide && <button type="button" onClick={onHide}>Hide<Tap /></button>}
       </div>
       <ul className="shelf-row">
         {starters.map(({ song, why }) => (
