@@ -2030,6 +2030,10 @@ export default function TextMemorisationApp({ initialText = '', textData, onExit
                         WebkitOverflowScrolling: 'touch',
                         backgroundColor: isDarkMode ? '#111827' : '#ffffff',
                         padding: '2rem',
+                        // On a phone the first column starts a little further
+                        // in, so it is still on screen a while after the
+                        // singing starts and the page begins to move
+                        paddingLeft: screenKind === 'phone' ? 'calc(2rem + 1cm)' : '2rem',
                         paddingBottom: '2rem',
                         userSelect: isTeaching || canScrub ? 'none' : undefined,
                         touchAction: isTeaching || canScrub ? 'none' : undefined,
