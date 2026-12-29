@@ -68,7 +68,7 @@ const leafName = (name = '') => {
 const icons = {
   search: <path d="M21 21l-4.35-4.35M11 19a8 8 0 1 1 0-16 8 8 0 0 1 0 16z" />,
   plus: <path d="M12 5v14M5 12h14" />,
-  more: <path d="M12 6h.01M12 12h.01M12 18h.01" />,
+  more: <path d="M12 5h.01M12 12h.01M12 19h.01" strokeWidth="3" />,
   sun: (
     <>
       <circle cx="12" cy="12" r="5" />
@@ -567,17 +567,27 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
   const songMenu = (song) => (
     <DropdownMenu.Root>
       <DropdownMenu.Trigger>
-        <IconButton size="1" variant="ghost" color="gray" aria-label={`Options for ${song.title}`}>
-          <Icon name="more" size={16} />
+        <IconButton className="home-song-menu" size="3" variant="ghost" color="gray" aria-label={`Options for ${song.title}`}>
+          <Icon name="more" size={18} />
         </IconButton>
       </DropdownMenu.Trigger>
-      <DropdownMenu.Content size="1">
+      <DropdownMenu.Content size="2">
         <DropdownMenu.Item onSelect={() => openEditSong(song)}>Edit</DropdownMenu.Item>
         <DropdownMenu.Item onSelect={() => openSongInNewTab(song)}>Open in new tab</DropdownMenu.Item>
         <DropdownMenu.Item onSelect={() => printSong(song)}>Print A5 card</DropdownMenu.Item>
         {(song.scores || []).length > 0 && (
           <DropdownMenu.Item onSelect={() => downloadTune(song)}>
             Download MusicXML{song.scores.length > 1 ? ` (${song.scores.length} files)` : ''}
+          </DropdownMenu.Item>
+        )}
+        {song.ultimateGuitarUrl && (
+          <DropdownMenu.Item asChild>
+            <a href={song.ultimateGuitarUrl} target="_blank" rel="noopener noreferrer">Ultimate Guitar</a>
+          </DropdownMenu.Item>
+        )}
+        {song.soundsliceUrl && (
+          <DropdownMenu.Item asChild>
+            <a href={song.soundsliceUrl} target="_blank" rel="noopener noreferrer">Soundslice</a>
           </DropdownMenu.Item>
         )}
         {tags.length > 0 && (
@@ -615,37 +625,30 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
     }
   };
 
-  // What the song has to play along with: the tune written out, and backing tracks
+  // What the song has to play along with. Only what is there is shown: a
+  // greyed-out icon is one more thing to look at that says nothing.
   const songAssets = (song) => (
-    <>
-      {(song.scores || []).length ? (
-        <IconButton
-          size="1"
-          variant="ghost"
-          title="Download the tune as MusicXML"
-          aria-label={`Download the tune of ${song.title || 'this song'} as MusicXML`}
-          onClick={(event) => { event.preventDefault(); event.stopPropagation(); downloadTune(song); }}
-          style={{ margin: 0, color: 'var(--accent-9)' }}
-        >
-          <Icon name="note" size={15} />
-        </IconButton>
-      ) : (
-        <Box title="No notation yet" style={{ display: 'flex', color: 'var(--gray-a5)' }}>
-          <Icon name="note" size={15} />
-        </Box>
+    <Flex align="center" gap="2" className="home-assets">
+      {(song.scores || []).length > 0 && (
+        <span role="img" aria-label="Has sheet music" title="Has sheet music"><Icon name="note" size={16} /></span>
       )}
-      <Box
-        title={(song.stems || []).length
-          ? `${(song.stems || []).length} backing tracks`
-          : 'No backing tracks yet'}
-        style={{
-          display: 'flex',
-          color: (song.stems || []).length ? 'var(--accent-9)' : 'var(--gray-a5)'
-        }}
-      >
-        <Icon name="waveform" size={16} />
-      </Box>
-    </>
+      {(song.stems || []).length > 0 && (
+        <span role="img" aria-label="Has backing tracks" title={`${song.stems.length} backing tracks`}><Icon name="waveform" size={16} /></span>
+      )}
+    </Flex>
+  );
+
+  const statusButton = (song) => (
+    <button
+      type="button"
+      className="home-status"
+      onClick={() => cycleStatus(song)}
+      title={`Change to ${nextStatus(song).label}`}
+      aria-label={`${song.title}: ${statusFor(song).label}. Change to ${nextStatus(song).label}`}
+    >
+      <StatusBars status={statusFor(song)} />
+      <span>{statusFor(song).label}</span>
+    </button>
   );
 
   const tagBadges = (song) => (song.tagIds || []).map(tagId => tagsById[tagId] && (
@@ -661,17 +664,17 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
     </Badge>
   ));
 
-  const practiceLink = (song, props = {}) => (
-    <Button asChild {...props}>
-      <a
-        href={songPath(song)}
-        onClick={(event) => handlePracticeClick(event, song)}
-        onAuxClick={(event) => { if (event.button === 1) handlePracticeClick(event, song); }}
-        style={{ textDecoration: 'none' }}
-      >
-        Practice
-      </a>
-    </Button>
+  // The title is the link, and it is stretched over the whole card, so the
+  // song opens wherever it is pressed and a screen reader still hears one link
+  const songLink = (song) => (
+    <a
+      className="home-song-link"
+      href={songPath(song)}
+      onClick={(event) => handlePracticeClick(event, song)}
+      onAuxClick={(event) => { if (event.button === 1) handlePracticeClick(event, song); }}
+    >
+      {song.title}
+    </a>
   );
 
   const placed = new Set(Object.values(subgroupsOf).flat().map(tag => tag.id));
@@ -778,6 +781,11 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
           {Object.values(tally).reduce((sum, entry) => sum + (entry?.count || 0), 0)}
         </Text>
       </Flex>
+      {/* A phone bar keeps to what a song needs, so the theme lives here */}
+      <button type="button" className="home-theme-row" onClick={() => { onToggleDarkMode(); track('theme.toggle', 'sidebar'); }}>
+        <Icon name={isDarkMode ? 'sun' : 'moon'} size={15} />
+        {isDarkMode ? 'Light mode' : 'Dark mode'}
+      </button>
     </Flex>
   );
 
@@ -796,6 +804,7 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
       >
         <Flex align="center" gap="3" wrap="wrap" className="home-topbar" px={{ initial: '3', md: '5' }} py="3">
           <IconButton
+            size="3"
             variant="ghost"
             color="gray"
             className="home-menu-button"
@@ -813,8 +822,9 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
 
           <Box className="home-search" style={{ flex: 1, minWidth: 0, maxWidth: 420 }}>
             <TextField.Root
-              size="2"
-              placeholder="Search songs, artists and tags"
+              size="3"
+              placeholder="Search"
+              aria-label="Search songs, artists and tags"
               value={search}
               onChange={(event) => setSearch(event.target.value)}
             >
@@ -832,7 +842,7 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
           </Box>
 
           <Box className="home-sort">
-            <Select.Root value={sortKey} onValueChange={changeSort} size="2">
+            <Select.Root value={sortKey} onValueChange={changeSort} size="3">
               <Select.Trigger variant="soft" color="gray" aria-label="Sort the songs" />
               <Select.Content>
                 {Object.entries(SORTS).map(([key, sort]) => (
@@ -843,9 +853,10 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
           </Box>
 
           {/* Cards to browse by, or the player to put a folder on with */}
-          <Flex gap="1" className="home-view-switch">
+          <Flex gap="2" className="home-view-switch">
             <Tooltip content="Song cards">
               <IconButton
+                size="3"
                 className={viewMode === 'cards' ? 'is-current-view' : undefined}
                 variant={viewMode === 'cards' ? 'solid' : 'soft'}
                 color={viewMode === 'cards' ? undefined : 'gray'}
@@ -857,6 +868,7 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
             </Tooltip>
             <Tooltip content="Song list">
               <IconButton
+                size="3"
                 className={viewMode === 'list' ? 'is-current-view' : undefined}
                 variant={viewMode === 'list' ? 'solid' : 'soft'}
                 color={viewMode === 'list' ? undefined : 'gray'}
@@ -868,6 +880,7 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
             </Tooltip>
             <Tooltip content="Player">
               <IconButton
+                size="3"
                 className={viewMode === 'player' ? 'is-current-view' : undefined}
                 variant={viewMode === 'player' ? 'solid' : 'soft'}
                 color={viewMode === 'player' ? undefined : 'gray'}
@@ -880,19 +893,19 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
           </Flex>
 
           <Tooltip content="Practice tally">
-            <IconButton className="home-tally-button" variant="soft" color="gray" onClick={() => { setIsTallyOpen(true); track('tally.open'); }} aria-label="Practice tally">
+            <IconButton size="3" className="home-tally-button" variant="soft" color="gray" onClick={() => { setIsTallyOpen(true); track('tally.open'); }} aria-label="Practice tally">
               <Icon name="chart" />
             </IconButton>
           </Tooltip>
 
           <Tooltip content={isDarkMode ? 'Light mode' : 'Dark mode'}>
-            <IconButton variant="soft" color="gray" onClick={() => { onToggleDarkMode(); track('theme.toggle'); }} aria-label="Toggle theme">
+            <IconButton size="3" className="home-theme-button" variant="soft" color="gray" onClick={() => { onToggleDarkMode(); track('theme.toggle'); }} aria-label="Toggle theme">
               <Icon name={isDarkMode ? 'sun' : 'moon'} />
             </IconButton>
           </Tooltip>
 
-          <Button onClick={openNewSong}>
-            <Icon name="plus" size={15} />
+          <Button size="3" className="home-new" onClick={openNewSong} aria-label="New song">
+            <Icon name="plus" size={18} />
             <span className="home-new-label">New song</span>
           </Button>
         </Flex>
@@ -967,36 +980,22 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
                   key={song.id}
                   align="center"
                   gap="3"
-                  px="3"
+                  pl="4"
+                  pr="2"
                   py="2"
-                  className="home-list-row"
+                  className="home-song home-list-row"
                   style={{ borderTop: index ? '1px solid var(--gray-a4)' : 'none' }}
                 >
                   <Box style={{ flex: '1 1 200px', minWidth: 0 }}>
-                    <Text as="div" size="2" weight="bold" truncate>{song.title}</Text>
-                    {song.artist && <Text as="div" size="1" color="gray" truncate>{song.artist}</Text>}
+                    <Text as="div" size="3" weight="medium" truncate>{songLink(song)}</Text>
+                    {song.artist && <Text as="div" size="2" color="gray" truncate>{song.artist}</Text>}
                   </Box>
                   <Flex gap="1" wrap="wrap" className="home-list-tags" style={{ flex: '1 1 160px', minWidth: 0 }}>
                     {tagBadges(song)}
                   </Flex>
-                  <Flex
-                    align="center"
-                    gap="2"
-                    onClick={() => cycleStatus(song)}
-                    title={`${statusFor(song).label}. Click for ${nextStatus(song).label}`}
-                    className="home-list-status"
-                    style={{ cursor: 'pointer', width: 84, flexShrink: 0 }}
-                  >
-                    <StatusBars status={statusFor(song)} />
-                    <Text size="1" weight="medium" style={{ color: statusFor(song).color }}>
-                      {statusFor(song).label}
-                    </Text>
-                  </Flex>
-                  <Flex align="center" gap="2" style={{ flexShrink: 0 }}>
-                    <Box className="home-list-tally"><TallyMarks count={tallyFor(tally, song.id)} color="var(--gray-11)" /></Box>
-                    {songAssets(song)}
-                  </Flex>
-                  {practiceLink(song, { size: '1', variant: 'soft' })}
+                  <Box className="home-list-tally"><TallyMarks count={tallyFor(tally, song.id)} color="var(--gray-11)" /></Box>
+                  <Box className="home-list-assets">{songAssets(song)}</Box>
+                  {statusButton(song)}
                   {songMenu(song)}
                 </Flex>
               ))}
@@ -1004,62 +1003,18 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
           ) : (
             <Grid columns={{ initial: '1', xs: '2', md: '3', xl: '4' }} gap="3">
               {visibleSongs.map(song => (
-                <Card key={song.id} size="2" style={{ display: 'flex', flexDirection: 'column' }}>
-                  <Flex direction="column" gap="2" style={{ height: '100%' }}>
-                    <Flex justify="between" align="start" gap="2">
-                      <Box style={{ minWidth: 0 }}>
-                        <Text as="div" size="3" weight="bold" truncate>{song.title}</Text>
-                        {song.artist && (
-                          <Text as="div" size="2" color="gray" truncate>{song.artist}</Text>
-                        )}
-                      </Box>
-
-                      {songMenu(song)}
-                    </Flex>
-
-                    {(song.tagIds || []).length > 0 && (
-                      <Flex gap="1" wrap="wrap">
-                        {tagBadges(song)}
-                      </Flex>
-                    )}
-
-                    <Box style={{ flex: 1 }} />
-
-                    <Flex align="center" justify="between" gap="2">
-                      <Flex
-                        align="center"
-                        gap="2"
-                        onClick={() => cycleStatus(song)}
-                        title={`${statusFor(song).label}. Click for ${nextStatus(song).label}`}
-                        style={{ cursor: 'pointer' }}
-                      >
-                        <StatusBars status={statusFor(song)} />
-                        <Text size="1" weight="medium" style={{ color: statusFor(song).color }}>
-                          {statusFor(song).label}
-                        </Text>
-                      </Flex>
-
-                      <Flex align="center" gap="2">
-                        {songAssets(song)}
-                      </Flex>
-                    </Flex>
-
-                    {(song.ultimateGuitarUrl || song.soundsliceUrl) && (
-                      <Flex gap="2">
-                        {song.ultimateGuitarUrl && (
-                          <Button size="1" variant="soft" color="gray" asChild>
-                            <a href={song.ultimateGuitarUrl} target="_blank" rel="noopener noreferrer">Ultimate Guitar</a>
-                          </Button>
-                        )}
-                        {song.soundsliceUrl && (
-                          <Button size="1" variant="soft" color="gray" asChild>
-                            <a href={song.soundsliceUrl} target="_blank" rel="noopener noreferrer">Soundslice</a>
-                          </Button>
-                        )}
-                      </Flex>
-                    )}
-
-                    {practiceLink(song)}
+                <Card key={song.id} size="2" className="home-song home-card">
+                  <Flex align="start" gap="2">
+                    <Box style={{ flex: 1, minWidth: 0 }}>
+                      <Text as="div" size="3" weight="medium" truncate>{songLink(song)}</Text>
+                      <Text as="div" size="2" color="gray" truncate>{song.artist || '\u00a0'}</Text>
+                    </Box>
+                    {songMenu(song)}
+                  </Flex>
+                  <Flex align="center" gap="2" className="home-card-foot">
+                    {statusButton(song)}
+                    <Flex gap="1" className="home-card-tags">{tagBadges(song)}</Flex>
+                    {songAssets(song)}
                   </Flex>
                 </Card>
               ))}
@@ -1288,25 +1243,86 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
           .home-menu-button { display: none !important; }
           .home-scrim { display: none !important; }
         }
+        /* The whole card opens the song; what sits on it is lifted above */
+        .home-song { position: relative; }
+        .home-song-link { color: inherit; text-decoration: none; }
+        .home-song-link::after { content: ''; position: absolute; inset: 0; border-radius: inherit; }
+        .home-song-link:focus-visible { outline: none; }
+        .home-song-link:focus-visible::after { outline: 2px solid var(--accent-8); outline-offset: -2px; }
+        .home-song-menu, .home-status, .home-song .rt-Badge { position: relative; z-index: 1; }
+        .home-song-menu { width: 44px !important; height: 44px !important; margin: 0 !important; padding: 0 !important; flex-shrink: 0; }
+        .home-card { padding: 12px 8px 4px 16px !important; }
+        .home-card .home-song-menu { margin-top: -4px !important; }
+        .home-card-foot { padding-right: 12px; }
+        .home-card-tags { flex: 1; min-width: 0; overflow: hidden; }
+        .home-theme-row {
+          display: none;
+          align-items: center;
+          gap: 8px;
+          height: 44px;
+          padding: 0 8px;
+          border: 0;
+          background: none;
+          color: var(--gray-12);
+          font: inherit;
+          font-size: 14px;
+          cursor: pointer;
+        }
+        .home-assets { color: var(--gray-10); }
+        .home-assets span { display: flex; }
+        /* Fixed widths, so the columns of the list line up down the page */
+        .home-list-assets { width: 40px; display: flex; justify-content: flex-end; }
+        .home-list-tally { width: 72px; display: flex; justify-content: flex-end; }
+        .home-sort { margin-left: auto; }
+        .home-status {
+          display: inline-flex;
+          align-items: center;
+          gap: 8px;
+          min-width: 44px;
+          height: 44px;
+          margin: 0;
+          padding: 0;
+          border: 0;
+          background: none;
+          color: var(--gray-11);
+          font: inherit;
+          font-size: 13px;
+          cursor: pointer;
+          flex-shrink: 0;
+        }
+        .home-list-row .home-status { width: 92px; }
+        .home-status:focus-visible { outline: 2px solid var(--accent-8); border-radius: 6px; }
+        @media (hover: hover) { .home-song:hover { background: var(--gray-a2); } }
+        .home-topbar .rt-IconButton, .home-topbar .home-new, .home-topbar .rt-SelectTrigger, .home-topbar .rt-TextFieldRoot { height: 44px; }
+        .home-topbar .rt-IconButton:not(.home-search *) { width: 44px; margin: 0; padding: 0; }
         @media (max-width: 640px) {
           .home-new-label { display: none; }
+          .home-new { width: 44px; padding: 0 !important; }
+          /* Everything after the name sits against the right-hand edge */
+          .home-topbar { column-gap: 8px !important; }
+          .home-topbar .rt-Heading { flex: 1; }
           /* The bar has room for the view switch or the tally, not both; the
              tally is in the drawer, which is a tap away either way. */
-          .home-tally-button { display: none !important; }
+          .home-tally-button, .home-theme-button { display: none !important; }
+          .home-theme-row { display: flex !important; }
+          /* The lines of the icon, not its empty edge, meet the margin */
+          .home-menu-button { margin-left: -12px !important; }
+          .home-sidebar .rt-Flex .rt-Flex { min-height: 44px; }
           /* One button, and it is the way to the other view: a phone bar has
              no room to show you the view you are already looking at */
           .home-view-switch .is-current-view { display: none !important; }
           /* A list row on a phone keeps the title, status and the way in */
           .home-list-tags, .home-list-tally { display: none !important; }
-          .home-list-status { width: auto !important; }
-          .home-list-status .rt-Text { display: none; }
+          .home-list-assets { display: none; }
+          .home-list-row .home-status { width: 44px; justify-content: center; }
+          .home-list-row .home-status span { display: none; }
           /* A phone bar has no width left for the search box beside the
              buttons, so it gets a row of its own under them */
           .home-topbar { row-gap: var(--space-2) !important; }
           /* The search and the sort share it, after a break in the row */
           .home-row-break { display: block !important; order: 9; flex-basis: 100%; height: 0; }
           .home-search { order: 10; flex: 1 1 0 !important; max-width: none !important; }
-          .home-sort { order: 11; }
+          .home-sort { order: 11; margin-left: 0; }
           /* 16px stops iOS zooming the page when the box is tapped */
           .home-search input { font-size: 16px; }
         }

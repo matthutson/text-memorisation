@@ -9,7 +9,7 @@
 // spreads its travel over the parts that are sung.
 //
 // What comes out is the same kind of anchors a hand teaches (see
-// scrollTiming.js), so anything taught or bookmarked still wins.
+// scrollTiming.js), so anything taught still wins.
 //
 import { roleFor } from './stemRoles';
 

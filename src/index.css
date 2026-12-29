@@ -13,13 +13,13 @@ body {
 /* Dark mode scrollbar for text columns */
 .dark-scrollbar {
   scrollbar-width: thin;
-  scrollbar-color: #6b7280 #1f2937;
+  scrollbar-color: var(--gray-a7) transparent;
 }
 .dark-scrollbar::-webkit-scrollbar {
   height: 8px;
 }
 .dark-scrollbar::-webkit-scrollbar-track {
-  background: #1f2937;
+  background: transparent;
 }
 .dark-scrollbar::-webkit-scrollbar-thumb {
   background: #6b7280;
@@ -898,7 +898,7 @@ textarea::placeholder {
  * Radix buttons use the .rt-Button / .rt-IconButton classes and must keep
  * their own background, padding, and border styles.
  */
-button:not([class*="rt-"]):not([data-radix-collection-item]) {
+button:not([class*="rt-"]):not([data-radix-collection-item]):not(:where(.ctl-button, .tp-btn, .tp-play, .home-status)) {
   cursor: pointer;
   /* No browser bevel: a button that wants a border asks for one by class */
   border-style: none;
@@ -908,7 +908,7 @@ button:not([class*="rt-"]):not([data-radix-collection-item]) {
   transition: all 0.2s ease;
 }
 
-button:not([class*="rt-"]):not([data-radix-collection-item])[class*="border"] {
+button:not([class*="rt-"]):not([data-radix-collection-item]):not(:where(.ctl-button, .tp-btn, .tp-play, .home-status))[class*="border"] {
   border-style: solid;
 }
 
@@ -918,7 +918,7 @@ button:not([class*="rt-"]):not([data-radix-collection-item])[class*="border"] {
  */
 input[type="text"]:not([class*="rt-"]),
 input[type="url"]:not([class*="rt-"]),
-input[type="number"]:not([class*="rt-"]),
+input[type="number"]:not([class*="rt-"]):not(:where(.ctl-number)),
 textarea:not([class*="rt-"]),
 select:not([class*="rt-"]) {
   border-radius: 0.75rem;
@@ -1074,7 +1074,7 @@ select:not([class*="rt-"]) {
 }
 
 /* Dark Mode Global Overrides — scoped to custom inputs only */
-.dark input:not([class*="rt-"]),
+.dark input:not([class*="rt-"]):not(.ctl-number),
 .dark textarea:not([class*="rt-"]),
 .dark select:not([class*="rt-"]) {
   background-color: #374151;
@@ -1347,10 +1347,4 @@ select:not([class*="rt-"]) {
 
 .disabled\:hover\:bg-black:disabled:hover {
   background-color: #000000;
-}
-/* The lyric line that is playing, while the text follows the backing track */
-.lyric-line-active {
-  background: rgba(59, 130, 246, 0.18);
-  box-shadow: -0.4em 0 0 0 rgba(59, 130, 246, 0.9);
-  border-radius: 2px;
 }

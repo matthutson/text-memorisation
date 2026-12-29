@@ -14,7 +14,7 @@
 //
 // Positions are always reported in the song's own timeline. SoundTouch reads
 // the source at a rate set by the tempo, and the position we track is the
-// source position, so a bookmark at 1:12 stays at 1:12 at any speed.
+// source position, so a loop set at 1:12 stays at 1:12 at any speed.
 
 import { PitchShifter } from 'soundtouchjs';
 
@@ -84,6 +84,7 @@ export default class SongAudio {
     this.loop = null; // { start, end } in seconds
     this.listeners = {};
     this.pausedAt = 0;
+    this.scrubTime = null; // where a finger on the words points, until it lets go
     this.clock = { estimate: 0, wall: 0 }; // the smoothed view of the position
 
     // A phone that locks, or a tab left for another app, suspends the audio
@@ -333,7 +334,18 @@ export default class SongAudio {
     this.pausedAt = 0;
   }
 
+  /**
+   * Point at a moment without going there. The words are being scrolled by
+   * hand: the playhead shows where they have got to, but the sound carries on
+   * until they come to rest, because restarting it every frame stutters.
+   */
+  scrub(seconds) {
+    this.scrubTime = Math.min(Math.max(0, seconds), Math.max(0, this.duration - 0.05));
+    this.emit('scrub', this.scrubTime);
+  }
+
   seek(seconds) {
+    this.scrubTime = null;
     const target = Math.min(Math.max(0, seconds), Math.max(0, this.duration - 0.05));
     if (this.isPlaying && this.isPlain) {
       // A buffer source cannot be moved, so it is replaced. Nothing is decoded

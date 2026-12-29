@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import SongAudio from '../utils/songAudio';
 import { peaksFromBuffer } from '../utils/peaks';
-import { bookmarkAt, nextBookmark, previousBookmark } from '../utils/bookmarks';
+import { ControlButton, ControlRow, Field, Stepper } from './Controls';
 import { boolOr, loadSettings, numberOr, saveSettings } from '../utils/practiceSettings';
 import { snapLoop, stickySnap, secondsPerBeat, gridUnit, findOnsets, nearestOnset } from '../utils/beatGrid';
 import { track } from '../utils/usage';
@@ -25,26 +25,13 @@ const clockOptions = (extra = {}) => ({ ...extra, tenths: window.innerWidth > 64
 const glyphs = {
   play: <path d="M7 4l13 8-13 8z" fill="currentColor" stroke="none" />,
   pause: <path d="M8 4h3v16H8zM13 4h3v16h-3z" fill="currentColor" stroke="none" />,
-  prevMark: <><path d="M16 4H9a2 2 0 0 0-2 2v15l5.5-4L18 21V6" /><path d="M8 12l-4-3.5L8 5" /></>,
-  nextMark: <><path d="M8 4h7a2 2 0 0 1 2 2v15l-5.5-4L6 21V6" /><path d="M16 12l4-3.5L16 5" /></>,
-  back5: <><path d="M11 8l-5 4 5 4z" fill="currentColor" stroke="none" /><path d="M18 8l-5 4 5 4z" fill="currentColor" stroke="none" /></>,
-  fwd5: <><path d="M13 8l5 4-5 4z" fill="currentColor" stroke="none" /><path d="M6 8l5 4-5 4z" fill="currentColor" stroke="none" /></>,
+  back5: <><path d="M12 6l-8 6 8 6z" fill="currentColor" stroke="none" /><path d="M21 6l-8 6 8 6z" fill="currentColor" stroke="none" /></>,
+  fwd5: <><path d="M12 6l8 6-8 6z" fill="currentColor" stroke="none" /><path d="M3 6l8 6-8 6z" fill="currentColor" stroke="none" /></>,
   repeat: <><path d="M17 2l3 3-3 3" /><path d="M20 5H8a4 4 0 0 0-4 4v1" /><path d="M7 22l-3-3 3-3" /><path d="M4 19h12a4 4 0 0 0 4-4v-1" /></>,
-  loop: <><path d="M4 9h13a3 3 0 0 1 0 6h-2" /><path d="M7 5L4 9l3 4" /><path d="M20 15H7a3 3 0 0 1 0-6h2" /><path d="M17 19l3-4-3-4" /></>,
   cross: <path d="M6 6l12 12M18 6L6 18" />,
   arrowLeft: <path d="M15 5l-7 7 7 7" />,
   arrowRight: <path d="M9 5l7 7-7 7" />,
-  minus: <path d="M5 12h14" />,
-  plus: <path d="M12 5v14M5 12h14" />,
-  zoomIn: <><circle cx="11" cy="11" r="7" /><path d="M20 20l-4-4M11 8v6M8 11h6" /></>,
-  zoomOut: <><circle cx="11" cy="11" r="7" /><path d="M20 20l-4-4M8 11h6" /></>,
-  addMark: <><path d="M6 3h9a2 2 0 0 1 2 2v16l-6.5-4.5L4 21V5a2 2 0 0 1 2-2z" /><path d="M19 3v6M22 6h-6" /></>,
-  markLines: <><path d="M5 4h10a2 2 0 0 1 2 2v15l-7-4.5L5 21z" /><path d="M20 5h1M20 9h1M20 13h1" /></>,
-  follow: <><circle cx="12" cy="12" r="3" /><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7-10-7-10-7z" /></>,
-  trash: <path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" />,
   sliders: <><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0" /><circle cx="16" cy="6" r="2" /><circle cx="10" cy="12" r="2" /><circle cx="18" cy="18" r="2" /></>,
-  flat: <><path d="M9 3v14" /><path d="M9 10c3-2 5-1 5 1s-2 4-5 6" /></>,
-  sharp: <><path d="M9 3v16M15 5v16M6 9l12-2M6 15l12-2" /></>,
   chevronDown: <path d="M6 9l6 6 6-6" />,
   chevronUp: <path d="M6 15l6-6 6 6" />
 };
@@ -56,31 +43,21 @@ const Glyph = ({ name, size = 16 }) => (
 );
 
 /**
- * The practice transport: waveform, A-B looping, speed and key, and the
- * bookmarks that tie moments in the song to lines of the lyrics.
+ * The practice transport: waveform, A-B looping, speed and key.
  */
 export default function SongPlayer({
   songId,
   stems = [],
-  bookmarks = [],
   isDarkMode,
-  isMarkMode,
-  onToggleMarkMode,
-  isFollowing,
-  onToggleFollowing,
-  onActiveLineChange,
-  onJumpToLine,
-  onDeleteBookmark,
-  onClearBookmarks,
-  onAddBookmark,
   isStemsPanelOpen,
   onToggleStemsPanel,
   onEngineReady,
   bpm = 0,
   meter = 4,
-  // The player-first view has no lyrics on screen, so the marks that tie a
-  // moment to a line have nothing to tie themselves to
-  showMarks = true
+  // Another panel wants the screen: fold down until it is done with, and say
+  // so when the fold button is pressed instead of opening on top of it
+  isYielding = false,
+  onReclaim
 }) {
   // How this song was left last time: its speed, key, loop and zoom
   const saved = useMemo(() => loadSettings(songId), [songId]);
@@ -112,10 +89,12 @@ export default function SongPlayer({
   const [height] = useState(waveformHeight);
   // Folded down to one row of transport, to give the words the screen; the
   // choice holds for every song, since it is about reading, not the song
-  const [isCollapsed, setIsCollapsed] = useState(() => localStorage.getItem('player_collapsed') === '1');
+  const [isFolded, setIsFolded] = useState(() => localStorage.getItem('player_collapsed') === '1');
+  const isCollapsed = isFolded || isYielding;
   const toggleCollapsed = () => {
     const next = !isCollapsed;
-    setIsCollapsed(next);
+    if (isYielding) onReclaim?.();
+    setIsFolded(next);
     localStorage.setItem('player_collapsed', next ? '1' : '0');
     track('player.collapse', next ? 'collapse' : 'expand');
   };
@@ -125,12 +104,14 @@ export default function SongPlayer({
   const trackRef = useRef(null);
   const timeRef = useRef(0);
   const drawRef = useRef(() => {});
-  const activeLineRef = useRef(undefined);
 
-  const colors = useMemo(() => (isDarkMode
-    ? { wave: '#4b5563', played: '#60a5fa', head: '#ef4444', loopFill: 'rgba(96,165,250,0.16)', pin: '#f59e0b', text: '#e5e7eb', dim: '#9ca3af', panel: '#1f2937', border: '#374151', control: '#374151', deck: '#111827' }
-    : { wave: '#cbd5e1', played: '#2563eb', head: '#ef4444', loopFill: 'rgba(37,99,235,0.12)', pin: '#d97706', text: '#111827', dim: '#6b7280', panel: '#ffffff', border: '#e5e7eb', control: '#f3f4f6', deck: '#f8fafc' }
-  ), [isDarkMode]);
+  // The canvas needs real colours; everything else takes the theme's own
+  const colors = useMemo(() => ({
+    wave: isDarkMode ? '#5a6169' : '#c1c8cd',
+    played: '#0090ff',
+    head: '#e5484d',
+    loopFill: isDarkMode ? 'rgba(0,144,255,0.18)' : 'rgba(0,144,255,0.12)'
+  }), [isDarkMode]);
 
   const sources = useMemo(() => stems.map(stem => stem.src).join('|'), [stems]);
 
@@ -166,6 +147,13 @@ export default function SongPlayer({
       engine.seek(0);
       engine.play();
     });
+    // The words under a finger: the playhead goes along with them, drawn
+    // straight to the page so nothing gets in the way of the scroll
+    const offScrub = engine.on('scrub', (at) => {
+      timeRef.current = at;
+      showTimeRef.current(at);
+      drawRef.current();
+    });
     const offSeek = engine.on('seek', (at) => {
       timeRef.current = at;
       setDisplayTime(at);
@@ -178,6 +166,7 @@ export default function SongPlayer({
       offPlay();
       offPause();
       offSeek();
+      offScrub();
       offEnd();
       engine.destroy();
       engineRef.current = null;
@@ -211,7 +200,7 @@ export default function SongPlayer({
       const engine = engineRef.current;
       if (engine) {
         // The smoothed clock, so the playhead glides rather than hops
-        const t = engine.smoothTime;
+        const t = engine.scrubTime ?? engine.smoothTime;
         timeRef.current = t;
         showTime(t);
         if (Math.abs(t - lastShown) >= rerenderEvery) {
@@ -248,17 +237,6 @@ export default function SongPlayer({
   useEffect(() => {
     saveSettings(songId, { speed, pitch, zoom, loopA, loopB, isLoopOn, isSnapOn, isRepeatOn });
   }, [songId, speed, pitch, zoom, loopA, loopB, isLoopOn, isSnapOn, isRepeatOn]);
-
-  // ---- Which lyric line is playing ---------------------------------------
-  useEffect(() => {
-    if (!onActiveLineChange) return;
-    const active = bookmarkAt(bookmarks, displayTime);
-    const line = active && typeof active.line === 'number' ? active.line : null;
-    if (line !== activeLineRef.current) {
-      activeLineRef.current = line;
-      onActiveLineChange(line);
-    }
-  }, [bookmarks, displayTime, onActiveLineChange]);
 
   // ---- Waveform ----------------------------------------------------------
   const windowFor = useCallback((atTime) => {
@@ -392,15 +370,6 @@ export default function SongPlayer({
     else engine.play();
   };
 
-  /** Move to a bookmark and take the lyrics with us */
-  const goToBookmark = (bookmark) => {
-    if (!bookmark) return;
-    seek(bookmark.time);
-    if (typeof bookmark.line === 'number' && onJumpToLine) onJumpToLine(bookmark.line);
-  };
-
-  const activeBookmark = bookmarkAt(bookmarks, displayTime);
-
   // With the grid on, the loop moves by whole beats so it stays in phase
   const step = isSnapOn && bpm > 0 ? secondsPerBeat(bpm) : 0.5;
   const stepLabel = (direction) => isSnapOn && bpm > 0
@@ -462,97 +431,13 @@ export default function SongPlayer({
     setIsLoopOn(false);
   };
 
-  const loopCurrentSection = () => {
-    if (!activeBookmark) return;
-    track('loop.section');
-    const following = nextBookmark(bookmarks, activeBookmark.time);
-    const { start, end } = squared(activeBookmark.time, following ? following.time : duration);
-    setLoopA(start);
-    setLoopB(end);
-    setIsLoopOn(true);
-    goToBookmark(activeBookmark);
-  };
-
   // ---- Rendering ---------------------------------------------------------
-  const button = (active = false, extra = {}) => ({
-    display: 'inline-flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 4,
-    height: 32,
-    minWidth: 34,
-    padding: '0 8px',
-    borderRadius: 7,
-    border: `1px solid ${active ? colors.played : colors.border}`,
-    background: active ? colors.played : colors.control,
-    color: active ? '#fff' : colors.text,
-    fontSize: 12,
-    fontWeight: 600,
-    cursor: 'pointer',
-    whiteSpace: 'nowrap',
-    ...extra
-  });
-
-  const groupStyle = { display: 'flex', alignItems: 'center', gap: 4 };
-
-  // The transport's buttons are all one round shape; their size is set by
-  // the tp-btn and tp-play classes below, so a phone can take them in
-  const roundButton = (active = false) => ({
-    display: 'inline-flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    flexShrink: 0,
-    padding: 0,
-    borderRadius: '50%',
-    border: 'none',
-    background: active ? colors.played : colors.control,
-    color: active ? '#fff' : colors.text,
-    cursor: 'pointer',
-    transition: 'background 0.15s, transform 0.1s'
-  });
-  const clockStyle = { fontSize: 13, fontVariantNumeric: 'tabular-nums', color: colors.dim, whiteSpace: 'nowrap', minWidth: 0 };
-  const captionStyle = {
-    fontSize: 9,
-    fontWeight: 700,
-    letterSpacing: '0.1em',
-    textTransform: 'uppercase',
-    color: colors.dim,
-    marginBottom: 3
-  };
-
-  const Section = ({ caption, children }) => (
-    <div style={{ display: 'flex', flexDirection: 'column' }}>
-      <span style={captionStyle}>{caption}</span>
-      <div style={groupStyle}>{children}</div>
-    </div>
-  );
-
-  const readout = (text, active, onClick, title) => (
-    <button
-      style={{ ...button(active), minWidth: 58, fontVariantNumeric: 'tabular-nums' }}
-      onClick={onClick}
-      title={title}
-    >{text}</button>
-  );
-
   if (!stems.length) {
     return (
-      <div style={{
-        borderTop: `1px solid ${colors.border}`,
-        background: colors.panel,
-        color: colors.text,
-        flexShrink: 0,
-        display: 'flex',
-        alignItems: 'center',
-        gap: 10,
-        padding: '10px 12px'
-      }}>
-        <button style={button(isStemsPanelOpen)} onClick={onToggleStemsPanel} title="Add or split a backing track">
-          <Glyph name="sliders" /> Tracks & Stems
-        </button>
-        <span style={{ fontSize: 12, color: colors.dim }}>
-          No backing track yet. Add one for the waveform, looping and bookmarks.
-        </span>
+      <div className="player ctl-line" style={{ padding: '6px 12px' }}>
+        <ControlButton isOn={!!isStemsPanelOpen} onClick={onToggleStemsPanel}>
+          <Glyph name="sliders" /> Add a backing track
+        </ControlButton>
       </div>
     );
   }
@@ -562,13 +447,7 @@ export default function SongPlayer({
   const isInView = (seconds) => seconds >= view.start && seconds <= view.start + view.span;
 
   return (
-    <div style={{
-      borderTop: `1px solid ${colors.border}`,
-      background: colors.panel,
-      color: colors.text,
-      flexShrink: 0,
-      userSelect: 'none'
-    }}>
+    <div className="player">
       {/* Waveform */}
       <div
         ref={trackRef}
@@ -576,12 +455,12 @@ export default function SongPlayer({
         onPointerMove={handlePointerMove}
         onPointerUp={() => setDragging(null)}
         onPointerCancel={() => setDragging(null)}
-        style={{ position: 'relative', height, cursor: 'pointer', background: colors.deck, touchAction: 'none', display: isCollapsed ? 'none' : 'block' }}
+        style={{ position: 'relative', height, cursor: 'pointer', touchAction: 'none', display: isCollapsed ? 'none' : 'block' }}
       >
         <canvas ref={canvasRef} style={{ width: '100%', height: '100%', display: 'block' }} />
 
         {engineState !== 'ready' && (
-          <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 12, color: colors.dim }}>
+          <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 13, color: 'var(--gray-11)' }}>
             {engineState === 'error' ? 'Could not load the backing track' : 'Loading the track…'}
           </div>
         )}
@@ -602,230 +481,176 @@ export default function SongPlayer({
           </div>
         ))}
 
-        {duration > 0 && bookmarks.filter(bookmark => isInView(bookmark.time)).map(bookmark => (
-          <div
-            key={bookmark.id}
-            title={bookmark.label || formatTime(bookmark.time)}
-            onPointerDown={(event) => { event.stopPropagation(); goToBookmark(bookmark); }}
-            style={{
-              position: 'absolute', bottom: 0, left: positionPercent(bookmark.time), transform: 'translateX(-50%)',
-              display: 'flex', flexDirection: 'column', alignItems: 'center', cursor: 'pointer', maxWidth: 120
-            }}
-          >
-            {isMarkMode && (
-              <button
-                onPointerDown={(event) => { event.stopPropagation(); onDeleteBookmark?.(bookmark.id); }}
-                style={{ border: 'none', borderRadius: '50%', width: 16, height: 16, lineHeight: '14px', fontSize: 11, cursor: 'pointer', background: '#ef4444', color: '#fff', marginBottom: 2 }}
-                aria-label="Delete bookmark"
-              >×</button>
-            )}
-            {activeBookmark?.id === bookmark.id && (
-              <span style={{
-                fontSize: 10, fontWeight: 600, color: colors.pin,
-                background: isDarkMode ? 'rgba(17,24,39,0.9)' : 'rgba(255,255,255,0.9)',
-                padding: '0 3px', borderRadius: 2, maxWidth: 110, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'
-              }}>{bookmark.label || formatTime(bookmark.time)}</span>
-            )}
-            <span style={{
-              width: 0, height: 0, borderLeft: '5px solid transparent', borderRight: '5px solid transparent',
-              borderBottom: `7px solid ${activeBookmark?.id === bookmark.id ? colors.pin : colors.dim}`
-            }} />
-          </div>
-        ))}
       </div>
 
-      {/* Transport: the play control in the middle with the same round
-          buttons either side of it, the two clocks beyond them, and the repeat
-          and fold buttons matching each other at the two ends. A grid keeps
-          the middle in the middle whatever the clocks say. */}
-      <div
-        className="player-transport"
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'auto minmax(0, 1fr) auto minmax(0, 1fr) auto',
-          alignItems: 'center',
-          gap: 10,
-          padding: isCollapsed ? '6px 12px' : '8px 12px 4px'
-        }}
-      >
+      {/* Transport: play in the middle, a skip either side of it, the clocks
+          beyond them, and repeat and fold matching each other at the ends. A
+          grid keeps the middle in the middle whatever the clocks say. */}
+      <div className="player-transport">
         <button
-          className="tp-btn"
-          style={roundButton(isRepeatOn)}
+          type="button"
+          className={`tp-btn${isRepeatOn ? ' is-on' : ''}`}
           onClick={() => { setIsRepeatOn(!isRepeatOn); track('transport.repeat', isRepeatOn ? 'off' : 'on'); }}
           title={isRepeatOn ? 'Stop repeating the song' : 'Play the song again each time it ends'}
           aria-label="Repeat the song"
           aria-pressed={isRepeatOn}
         >
-          <Glyph name="repeat" size={18} />
+          <Glyph name="repeat" size={20} />
         </button>
-        <span ref={elapsedLabelRef} className="tp-clock" style={{ ...clockStyle, fontWeight: 600 }}>
+        <span ref={elapsedLabelRef} className="tp-clock">
           {formatTime(displayTime, clockOptions())}
         </span>
-        <div className="player-buttons" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-          {showMarks && (
-            <button className="tp-btn" style={roundButton()} onClick={() => goToBookmark(previousBookmark(bookmarks, timeRef.current) || bookmarks[0])} title="Previous bookmark">
-              <Glyph name="prevMark" size={18} />
-            </button>
-          )}
-          <button className="tp-btn" style={roundButton()} onClick={() => seek(timeRef.current - 5)} title="Back five seconds">
-            <Glyph name="back5" size={18} />
+        <div className="player-buttons">
+          <button type="button" className="tp-btn" onClick={() => seek(timeRef.current - 5)} title="Back five seconds" aria-label="Back five seconds">
+            <Glyph name="back5" size={22} />
           </button>
-          <button
-            data-play
-            className="tp-play"
-            style={{ ...roundButton(true), borderRadius: 999 }}
-            onClick={togglePlay}
-            title={isPlaying ? 'Pause' : 'Play'}
-          >
-            <Glyph name={isPlaying ? 'pause' : 'play'} size={22} />
+          <button type="button" className="tp-play" onClick={togglePlay} title={isPlaying ? 'Pause' : 'Play'} aria-label={isPlaying ? 'Pause' : 'Play'}>
+            <Glyph name={isPlaying ? 'pause' : 'play'} size={24} />
           </button>
-          <button className="tp-btn" style={roundButton()} onClick={() => seek(timeRef.current + 5)} title="Forward five seconds">
-            <Glyph name="fwd5" size={18} />
+          <button type="button" className="tp-btn" onClick={() => seek(timeRef.current + 5)} title="Forward five seconds" aria-label="Forward five seconds">
+            <Glyph name="fwd5" size={22} />
           </button>
-          {showMarks && (
-            <button className="tp-btn" style={roundButton()} onClick={() => goToBookmark(nextBookmark(bookmarks, timeRef.current))} title="Next bookmark">
-              <Glyph name="nextMark" size={18} />
-            </button>
-          )}
         </div>
-        <span ref={remainingLabelRef} className="tp-clock" style={{ ...clockStyle, textAlign: 'right' }}>
+        <span ref={remainingLabelRef} className="tp-clock" style={{ textAlign: 'right' }}>
           {formatTime(duration ? duration - displayTime : 0, clockOptions({ signed: true }))}
         </span>
         <button
+          type="button"
           className="tp-btn"
-          style={roundButton()}
           onClick={toggleCollapsed}
           title={isCollapsed ? 'Show the full player' : 'Fold the player away to read'}
           aria-label={isCollapsed ? 'Show the full player' : 'Fold the player away'}
           aria-expanded={!isCollapsed}
         >
-          <Glyph name={isCollapsed ? 'chevronUp' : 'chevronDown'} size={18} />
+          <Glyph name={isCollapsed ? 'chevronUp' : 'chevronDown'} size={20} />
         </button>
       </div>
 
-      {/* Sections */}
-      <div className="player-sections" style={{ display: isCollapsed ? 'none' : 'flex', alignItems: 'flex-end', gap: 14, flexWrap: 'wrap', padding: '4px 12px 10px' }}>
-        <Section caption="Loop">
-          <button style={button(loopA !== null)} onClick={setA} title="Set the loop start at the playhead">A</button>
-          <button style={button(loopB !== null)} onClick={setB} title="Set the loop end at the playhead">B</button>
-          <button
-            style={button(isLoopOn)}
-            onClick={() => { setIsLoopOn(!isLoopOn); track('loop.toggle', isLoopOn ? 'off' : 'on'); }}
-            disabled={loopA === null || loopB === null}
-            title="Repeat the A to B section"
-          ><Glyph name="loop" /></button>
-          <button style={button()} onClick={clearLoop} title="Clear the loop points"><Glyph name="cross" /></button>
-          <button
-            style={button(isSnapOn)}
-            onClick={() => {
-              const next = !isSnapOn;
-              setIsSnapOn(next);
-              track('loop.beatGrid', next ? 'on' : 'off');
-              // Square off the loop that is already set, so the change is audible at once
-              if (next && loopA !== null && loopB !== null && bpm > 0) {
-                const { end } = snapLoop(loopA, loopB, { bpm, meter, duration });
-                setLoopB(end);
-              }
-            }}
-            title={bpm > 0
-              ? `Keep the loop a whole number of beats long at ${bpm} BPM, so the pulse carries over the wrap`
-              : 'Set the metronome tempo to snap the loop to the beat'}
-            disabled={!(bpm > 0)}
-          >{isSnapOn ? 'Beat' : 'Free'}</button>
-          <span className="player-advanced" style={groupStyle}>
-            <button style={button()} onClick={() => nudge(-step)} title={stepLabel('earlier')}><Glyph name="arrowLeft" /></button>
-            <button style={button()} onClick={() => nudge(step)} title={stepLabel('later')}><Glyph name="arrowRight" /></button>
-            <button style={button()} onClick={() => scaleLoop(0.5)} title="Halve the loop">½</button>
-            <button style={button()} onClick={() => scaleLoop(2)} title="Double the loop">×2</button>
-          </span>
-        </Section>
+      {!isCollapsed && (
+        <div className="ctl-grid">
+          <Stepper
+            label="Speed"
+            value={`${Math.round(speed * 100)}%`}
+            isChanged={speed !== 1}
+            canLess={speed > 0.25}
+            canMore={speed < 2}
+            onLess={() => { setSpeed(Math.max(0.25, Math.round((speed - 0.05) * 100) / 100)); track('speed', 'slower'); }}
+            onMore={() => { setSpeed(Math.min(2, Math.round((speed + 0.05) * 100) / 100)); track('speed', 'faster'); }}
+            onReset={() => setSpeed(1)}
+            resetHint="Back to normal speed"
+          />
+          <Stepper
+            label="Pitch"
+            value={`${pitch > 0 ? '+' : ''}${pitch}`}
+            isChanged={pitch !== 0}
+            canLess={pitch > -12}
+            canMore={pitch < 12}
+            onLess={() => { setPitch(Math.max(-12, pitch - 1)); track('pitch', 'down'); }}
+            onMore={() => { setPitch(Math.min(12, pitch + 1)); track('pitch', 'up'); }}
+            onReset={() => setPitch(0)}
+            resetHint="Back to the original key"
+          />
 
-        <Section caption="Speed">
-          <button style={button()} onClick={() => { setSpeed(Math.max(0.25, Math.round((speed - 0.05) * 100) / 100)); track('speed', 'slower'); }} title="Slower, same key">
-            <Glyph name="minus" />
-          </button>
-          {readout(`${speed.toFixed(2)}x`, speed !== 1, () => setSpeed(1), 'Back to normal speed')}
-          <button style={button()} onClick={() => { setSpeed(Math.min(2, Math.round((speed + 0.05) * 100) / 100)); track('speed', 'faster'); }} title="Faster, same key">
-            <Glyph name="plus" />
-          </button>
-        </Section>
+          <Field label="Loop" wide>
+            <ControlRow>
+              <ControlButton isOn={loopA !== null} onClick={setA} title="Start the loop at the playhead" aria-label="Start the loop here">A</ControlButton>
+              <ControlButton isOn={loopB !== null} onClick={setB} disabled={loopA === null} title="End the loop at the playhead" aria-label="End the loop here">B</ControlButton>
+              <ControlButton
+                isOn={isLoopOn && loopB !== null}
+                onClick={() => { setIsLoopOn(!isLoopOn); track('loop.toggle', isLoopOn ? 'off' : 'on'); }}
+                disabled={loopA === null || loopB === null}
+                title="Repeat from A to B"
+                aria-label="Repeat from A to B"
+              >{isLoopOn && loopB !== null ? 'On' : 'Off'}</ControlButton>
+              <ControlButton
+                isOn={isSnapOn}
+                onClick={() => {
+                  const next = !isSnapOn;
+                  setIsSnapOn(next);
+                  track('loop.beatGrid', next ? 'on' : 'off');
+                  // Square off the loop that is already set, so the change is audible at once
+                  if (next && loopA !== null && loopB !== null && bpm > 0) {
+                    const { end } = snapLoop(loopA, loopB, { bpm, meter, duration });
+                    setLoopB(end);
+                  }
+                }}
+                title={bpm > 0
+                  ? `Keep the loop a whole number of beats long at ${bpm} BPM`
+                  : 'Set the metronome tempo to snap the loop to the beat'}
+                disabled={!(bpm > 0)}
+              >Snap</ControlButton>
+              <ControlButton onClick={clearLoop} disabled={loopA === null} title="Clear the loop" aria-label="Clear the loop"><Glyph name="cross" size={18} /></ControlButton>
+              <span className="player-advanced">
+                <ControlButton onClick={() => nudge(-step)} title={stepLabel('earlier')} aria-label={stepLabel('earlier')}><Glyph name="arrowLeft" /></ControlButton>
+                <ControlButton onClick={() => nudge(step)} title={stepLabel('later')} aria-label={stepLabel('later')}><Glyph name="arrowRight" /></ControlButton>
+                <ControlButton onClick={() => scaleLoop(0.5)} title="Halve the loop" aria-label="Halve the loop">½</ControlButton>
+                <ControlButton onClick={() => scaleLoop(2)} title="Double the loop" aria-label="Double the loop">×2</ControlButton>
+              </span>
+            </ControlRow>
+          </Field>
 
-        <Section caption="Pitch">
-          <button style={button()} onClick={() => { setPitch(Math.max(-12, pitch - 1)); track('pitch', 'down'); }} title="Down a semitone, same speed">
-            <Glyph name="flat" />
-          </button>
-          {readout(`${pitch > 0 ? '+' : ''}${pitch}`, pitch !== 0, () => setPitch(0), 'Back to the original key')}
-          <button style={button()} onClick={() => { setPitch(Math.min(12, pitch + 1)); track('pitch', 'up'); }} title="Up a semitone, same speed">
-            <Glyph name="sharp" />
-          </button>
-        </Section>
-
-        <Section caption="Zoom">
-          <button style={button()} onClick={() => { setZoom(current => Math.max(1, current / 2)); track('zoom', 'out'); }} disabled={zoom <= 1} title="Show more of the track">
-            <Glyph name="zoomOut" />
-          </button>
-          {readout(`${zoom}x`, zoom > 1, () => setZoom(1), 'Show the whole track')}
-          <button style={button()} onClick={() => { setZoom(current => Math.min(32, current * 2)); track('zoom', 'in'); }} disabled={zoom >= 32} title="Zoom into the playhead">
-            <Glyph name="zoomIn" />
-          </button>
-        </Section>
-
-        {showMarks && (
-        <Section caption="Marks">
-          <button style={button()} onClick={() => { onAddBookmark?.(timeRef.current); track('marks.add'); }} title="Drop a bookmark at the playhead">
-            <Glyph name="addMark" />
-          </button>
-          <button style={button(isMarkMode)} onClick={onToggleMarkMode} title="Tap a lyric line to pin it to this moment">
-            <Glyph name="markLines" />
-          </button>
-          <button style={button(isFollowing)} onClick={onToggleFollowing} disabled={bookmarks.length === 0} title="Keep the playing line on screen">
-            <Glyph name="follow" />
-          </button>
-          <button style={button()} onClick={loopCurrentSection} disabled={!activeBookmark} title="Loop from this bookmark to the next">
-            <Glyph name="loop" /> Verse
-          </button>
-          <button
-            style={button()}
-            onClick={() => {
-              if (bookmarks.length && confirm(`Delete all ${bookmarks.length} bookmarks for this song?`)) onClearBookmarks?.();
-            }}
-            disabled={bookmarks.length === 0}
-            title="Delete every bookmark on this song"
-          ><Glyph name="trash" /></button>
-        </Section>
-        )}
-
-        <Section caption="Tracks & Stems">
-          <button style={button(isStemsPanelOpen)} onClick={onToggleStemsPanel} title="Add, split and mix the backing tracks">
-            <Glyph name="sliders" />
-          </button>
-        </Section>
-      </div>
+          <Stepper
+            label="Zoom"
+            value={`${zoom}×`}
+            isChanged={zoom > 1}
+            canLess={zoom > 1}
+            canMore={zoom < 32}
+            onLess={() => { setZoom(current => Math.max(1, current / 2)); track('zoom', 'out'); }}
+            onMore={() => { setZoom(current => Math.min(32, current * 2)); track('zoom', 'in'); }}
+            onReset={() => setZoom(1)}
+            resetHint="Show the whole track"
+          />
+          <Field label="Tracks">
+            <ControlButton isOn={!!isStemsPanelOpen} onClick={onToggleStemsPanel} title="Add, split and mix the backing tracks">
+              <Glyph name="sliders" size={18} /> Mixer
+            </ControlButton>
+          </Field>
+        </div>
+      )}
 
       <style>{`
-        .tp-btn { width: 42px; height: 42px; }
-        .tp-play { width: 72px; height: 50px; }
-        .tp-btn:active, .tp-play:active { transform: scale(0.94); }
-        @media (max-width: 640px) {
-          .tp-btn { width: 36px; height: 36px; }
-          .tp-play { width: 56px; height: 44px; }
-          .player-buttons { gap: 4px !important; }
-          .tp-clock { font-size: 11px !important; }
+        .player {
+          flex-shrink: 0;
+          border-top: 1px solid var(--gray-a5);
+          background: var(--color-panel-solid);
+          color: var(--gray-12);
+          user-select: none;
+          -webkit-user-select: none;
         }
-        @media (max-width: 380px) {
-          /* The narrowest phones: a touch smaller, so both clocks still fit */
-          .tp-btn { width: 33px; height: 33px; }
-          .tp-play { width: 50px; height: 42px; }
+        .player-transport {
+          display: grid;
+          grid-template-columns: 44px minmax(0, 1fr) auto minmax(0, 1fr) 44px;
+          align-items: center;
+          gap: 8px;
+          padding: 8px 12px;
         }
-        @media (max-width: 640px) {
-          /* A phone screen is mostly for the words, so the transport gives
-             back every row it can: the loop nudges go, the padding shrinks,
-             and the buttons come in to where a thumb still reaches. */
-          .player-advanced { display: none !important; }
-          .player-transport { gap: 5px !important; padding: 6px 8px 4px !important; }
-          .player-sections { gap: 9px !important; padding: 2px 8px 6px !important; }
-          .player-sections button { height: 28px !important; min-width: 30px !important; padding: 0 6px !important; }
+        .player-buttons { display: flex; align-items: center; gap: 12px; }
+        .tp-btn, .tp-play {
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          flex-shrink: 0;
+          width: 44px;
+          height: 44px;
+          margin: 0;
+          padding: 0;
+          border: 0;
+          border-radius: 50%;
+          background: transparent;
+          color: var(--gray-12);
+          cursor: pointer;
+          touch-action: manipulation;
+          -webkit-tap-highlight-color: transparent;
         }
+        /* Only play is filled in: it is the one the eye should go to */
+        .tp-play { width: 72px; height: 48px; border-radius: 24px; background: var(--accent-9); color: #fff; }
+        .tp-btn.is-on { background: var(--accent-a4); color: var(--accent-11); }
+        .tp-btn:active { background: var(--gray-a4); }
+        .tp-play:active { background: var(--accent-10); }
+        .tp-btn:focus-visible, .tp-play:focus-visible { outline: 2px solid var(--accent-8); outline-offset: 2px; }
+        .tp-clock { font-size: 13px; font-variant-numeric: tabular-nums; color: var(--gray-11); white-space: nowrap; }
+        .player-advanced { display: flex; }
+        @media (max-width: 767px) { .player-advanced { display: none; } }
       `}</style>
     </div>
   );

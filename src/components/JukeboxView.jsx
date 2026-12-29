@@ -254,12 +254,10 @@ export default function JukeboxView({
             key={current.id}
             songId={current.id}
             stems={stems}
-            bookmarks={[]}
             isDarkMode={isDarkMode}
             isStemsPanelOpen={isMixerOpen}
             onToggleStemsPanel={() => { setIsMixerOpen(open => !open); track('jukebox.mixer', isMixerOpen ? 'close' : 'open'); }}
             onEngineReady={handleEngineReady}
-            showMarks={false}
           />
 
           <Box className="jukebox-mixer">
