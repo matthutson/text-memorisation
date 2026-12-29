@@ -47,6 +47,8 @@ import { loadOpened } from '../utils/recentlyOpened';
 import { CommonnessMenu } from './Commonness';
 import OriginsDialog from './OriginsDialog';
 import FilterSheet from './FilterSheet';
+import StarterShelf from './StarterShelf';
+import { findStarters } from '../data/starters';
 import { commonnessOf } from '../data/commonness';
 import { FACETS, NO_FILTERS, passes, facetReader } from '../data/facets';
 import { isTuneOnly } from '../utils/tuneVersions';
@@ -231,6 +233,12 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
     .map(option => ({ ...option, facetId: facet.id })));
   const dropFilter = ({ facetId, id }) => setFilters(now => ({ ...now, [facetId]: now[facetId].filter(item => item !== id) }));
   const explain = useWords();
+  const [isShelfShown, setIsShelfShown] = useState(() => localStorage.getItem('starters') !== 'hidden');
+  const showShelf = (isShown) => {
+    setIsShelfShown(isShown);
+    localStorage.setItem('starters', isShown ? 'shown' : 'hidden');
+    track('starters', isShown ? 'show' : 'hide');
+  };
   const tuneNotes = useTuneNotes();
   const [kindId, setKindId] = useState(() => localStorage.getItem('homeKind') || 'all');
   const kind = KINDS.find(item => item.id === kindId) || KINDS[0];
@@ -572,6 +580,10 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
     await loadData();
   };
 
+  // Only for somebody looking around: once something is asked for, that is all there is
+  const starters = useMemo(() => findStarters(songs).filter(({ song }) => kind.includes(song)), [songs, kind]);
+  const hasShelf = isShelfShown && starters.length > 0 && !search && !activeFilters.length && selectedTagId === 'all';
+
   // ---- Rendering ----
 
   const songMenu = (song) => (
@@ -800,6 +812,12 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
         <Icon name="book" size={15} />
         What the words mean
       </button>
+      {!isShelfShown && (
+        <button type="button" className="home-side-row" onClick={() => { setIsSidebarOpen(false); showShelf(true); window.scrollTo({ top: 0 }); }}>
+          <Icon name="note" size={15} />
+          Good ones to start with
+        </button>
+      )}
       {/* A phone bar keeps to what a song needs, so the theme lives here */}
       <button type="button" className="home-side-row home-theme-row" onClick={() => { onToggleDarkMode(); track('theme.toggle', 'sidebar'); }}>
         <Icon name={isDarkMode ? 'sun' : 'moon'} size={15} />
@@ -962,6 +980,7 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
               ))}
             </div>
           )}
+          {hasShelf && <StarterShelf starters={starters} link={songLink} onHide={() => showShelf(false)} />}
           <Flex align="center" justify="between" mb="4" gap="3" wrap="wrap">
             <Heading size="3" color="gray" weight="medium">
               {selectedTagId === 'all'

@@ -112,3 +112,16 @@
 .filter-heading-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .filter-heading-row .explain { font-size: 13px; color: var(--gray-11); }
 .ses-words { display: flex; flex-wrap: wrap; column-gap: 16px; row-gap: 12px; margin-top: 16px; }
+
+/* Good ones to start with: a row to slide along, running off the edge so it's
+   plain that there are more */
+.shelf { margin-bottom: 24px; }
+.shelf-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.shelf-head h2 { margin: 0; font-size: 16px; line-height: 24px; font-weight: 500; color: var(--gray-11); }
+.shelf-head button { position: relative; min-height: 44px; padding: 0 4px 0 16px; border: 0; background: none; color: var(--gray-11); font: inherit; font-size: 14px; cursor: pointer; }
+.shelf-head button:focus-visible { outline: 2px solid var(--accent-8); border-radius: 8px; }
+.shelf-row { display: flex; gap: 12px; margin: 0 -12px; padding: 0 12px 4px; list-style: none; overflow-x: auto; scroll-snap-type: x proximity; scroll-padding: 12px; scrollbar-width: none; }
+.shelf-row::-webkit-scrollbar { display: none; }
+.shelf-card { position: relative; flex: 0 0 232px; display: flex; flex-direction: column; gap: 4px; padding: 16px; border: 1px solid var(--gray-a5); border-radius: 12px; background: var(--color-panel-solid); scroll-snap-align: start; }
+.shelf-card strong { font-size: 16px; line-height: 24px; font-weight: 500; }
+.shelf-card span { font-size: 14px; line-height: 20px; color: var(--gray-11); }
