@@ -1,6 +1,4 @@
 import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
-import { OpenSheetMusicDisplay } from 'opensheetmusicdisplay';
-import AudioPlayer from 'osmd-audio-player';
 import { Flex, Button, IconButton, Slider as RadixSlider, Text, Tooltip } from '@radix-ui/themes';
 import { addScore, isMissingColumn, removeScore, updateText } from '../utils/storage';
 import StemPlayerWrapper from './StemPlayerWrapper';
@@ -13,7 +11,9 @@ import { transposeChordText, prefersFlats, formatSteps } from '../utils/chords';
 import { track } from '../utils/usage';
 import usePracticeSession from '../hooks/usePracticeSession';
 import { exportCard } from '../utils/printCard';
-import { downloadScore, scoreXml, transposeMusicXml } from '../utils/transposeXml';
+import { downloadScore } from '../utils/transposeXml';
+import { useScore } from '../hooks/useScore';
+import { ScorePage, ScoreSettings } from './ScoreView';
 
 /** 74.3 seconds as 1:14 */
 const formatClock = (seconds) => {
@@ -157,16 +157,12 @@ export default function TextMemorisationApp({ initialText = '', textData, onExit
   useEffect(() => { setScores(textData?.scores || []); }, [textData]);
   const activeScore = scores.find(score => score.id === activeScoreId) || scores[0] || null;
   const activeScoreKey = activeScore ? `${activeScore.id}:${activeScore.url || activeScore.xml?.length}` : '';
-  const [isPlayingMusic, setIsPlayingMusic] = useState(false);
   const scrollContainerRef = useRef(null);
   const headerRef = useRef(null);
   const measureRef = useRef(null);
   const columnHostRef = useRef(null);
   const textHostRef = useRef(null);
   const fitDataRef = useRef({ lineTexts: [], groupSizes: [] });
-  const osmdContainerRef = useRef(null);
-  const osmdInstanceRef = useRef(null);
-  const audioPlayerRef = useRef(null);
   const timeoutRef = useRef(null);
   const countdownRef = useRef(null);
   const audioContextRef = useRef(null);
@@ -831,97 +827,18 @@ export default function TextMemorisationApp({ initialText = '', textData, onExit
     }
   };
 
-  // Initialize OpenSheetMusicDisplay when music XML is loaded
-  useEffect(() => {
-    if (currentTab !== 'music' || !activeScore || !osmdContainerRef.current) {
-      return;
-    }
-
-    // Clear previous instances
-    if (osmdContainerRef.current) {
-      osmdContainerRef.current.innerHTML = '';
-    }
-    if (audioPlayerRef.current) {
-      audioPlayerRef.current.stop();
-      audioPlayerRef.current = null;
-    }
-
-    const osmd = new OpenSheetMusicDisplay(osmdContainerRef.current, {
-      autoResize: true,
-      backend: 'svg',
-      drawTitle: false,
-      drawComposer: false,
-      drawCredits: false,
-      drawingParameters: 'compacttight',
-      followCursor: true,
-      drawPartNames: false,
-      drawPartAbbreviations: false,
-      drawMeasureNumbers: true,
-      drawTimeSignatures: true,
-    });
-    osmdInstanceRef.current = osmd;
-
-    const loadScore = async () => {
-      let objectUrl = null;
-      try {
-        // Fix for "toLowerCase" error:
-        // Create a Blob from the string and load it as a URL.
-        // This forces OSMD to treat it as a file download, which is its most robust path.
-        // In the written key a stored file loads from its address (OSMD
-        // unpacks .mxl itself). Otherwise the score is moved to the song's
-        // key first, and like the older inline score goes through a Blob,
-        // OSMD's most robust path.
-        if (activeScore.url && !scoreTranspose) {
-          await osmd.load(activeScore.url);
-        } else {
-          const xml = transposeMusicXml(await scoreXml(activeScore), scoreTranspose);
-          const blob = new Blob([xml], { type: 'application/xml' });
-          objectUrl = URL.createObjectURL(blob);
-          await osmd.load(objectUrl);
-        }
-        await osmd.render();
-
-        // Create and configure audio player
-        const audioPlayer = new AudioPlayer();
-        await audioPlayer.loadScore(osmd);
-
-        // Set up event handler for playback end
-        audioPlayer.on('playbackEnded', () => {
-          setIsPlayingMusic(false);
-        });
-
-        // Store the audio player reference
-        audioPlayerRef.current = audioPlayer;
-
-      } catch (error) {
-        console.error('Error loading music notation:', error);
-        if (osmdContainerRef.current) {
-          osmdContainerRef.current.innerHTML = `<div style="padding: 2rem; text-align: center; color: #ef4444;">Error loading music notation: ${error.message}</div>`;
-        }
-      } finally {
-        // Clean up the object URL
-        if (objectUrl) {
-          URL.revokeObjectURL(objectUrl);
-        }
-      }
-    };
-
-    loadScore();
-
-    return () => {
-      if (audioPlayerRef.current) {
-        try {
-          audioPlayerRef.current.stop();
-        } catch (e) {
-          console.warn('Error stopping audio player:', e);
-        }
-        audioPlayerRef.current = null;
-      }
-      osmdInstanceRef.current = null;
-    };
-    // activeScoreKey stands for activeScore, which is a new object every render
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentTab, activeScoreKey, scoreTranspose]);
+  // The score and the backing track are two ways to hear one song, so
+  // starting either stops the other
+  const scoreView = useScore({
+    score: activeScore,
+    scoreKey: activeScoreKey,
+    isShown: currentTab === 'music',
+    transpose: scoreTranspose,
+    screenKind,
+    onPlay: () => engine?.pause()
+  });
+  const pauseScore = scoreView.pause;
+  useEffect(() => { if (isSongPlaying) pauseScore(); }, [isSongPlaying, pauseScore]);
 
   // Add MusicXML scores to the song: .xml, .musicxml or compressed .mxl
   const handleMusicXMLUpload = async (event) => {
@@ -950,10 +867,7 @@ export default function TextMemorisationApp({ initialText = '', textData, onExit
   const handleRemoveMusicXML = async () => {
     if (!activeScore || !textData?.id) return;
     if (!confirm(`Remove the score "${activeScore.name}"?`)) return;
-    if (audioPlayerRef.current) {
-      audioPlayerRef.current.stop();
-      setIsPlayingMusic(false);
-    }
+    scoreView.pause();
     try {
       const song = await removeScore(textData.id, activeScore);
       setScores(song.scores);
@@ -966,29 +880,10 @@ export default function TextMemorisationApp({ initialText = '', textData, onExit
     }
   };
 
-  // Handle music playback
-  const handlePlayPause = async () => {
-    if (!audioPlayerRef.current) return;
-
-    const player = audioPlayerRef.current;
-    if (isPlayingMusic) {
-      player.pause();
-      setIsPlayingMusic(false);
-    } else {
-      try {
-        await player.play();
-        setIsPlayingMusic(true);
-      } catch (error) {
-        console.error('Error playing music:', error);
-      }
-    }
-  };
-
-  const handleStop = () => {
-    if (audioPlayerRef.current) {
-      audioPlayerRef.current.stop();
-      setIsPlayingMusic(false);
-    }
+  const handleDownloadScore = () => {
+    downloadScore(activeScore, { title: textData?.title, transpose: scoreTranspose })
+      .then(() => track('music.score', 'download'))
+      .catch(error => alert(`Could not download the score: ${error.message}`));
   };
 
   // Initialize metronome worker
@@ -1445,6 +1340,7 @@ export default function TextMemorisationApp({ initialText = '', textData, onExit
                 .header-row { display: flex; align-items: center; gap: 12px; padding: 4px 12px; }
                 .header-slider { display: flex; align-items: center; height: 44px; width: 160px; }
                 .header-end { display: flex; margin-left: auto; }
+                .header-score { flex: 0 0 140px; }
                 .header-tab { flex: 0 0 auto; padding: 0 14px; }
                 .header-tab.is-on { background: var(--gray-a5) !important; color: var(--gray-12) !important; }
                 .practice-settings { border-top: 1px solid var(--gray-a4); }
@@ -1455,6 +1351,7 @@ export default function TextMemorisationApp({ initialText = '', textData, onExit
                   .header-row { gap: 8px; padding: 4px 8px; }
                   .header-tab { min-width: 48px; padding: 0 8px; }
                   .header-label { display: none; }
+                  .header-score { flex: 1 1 0; }
                   .header-slider { flex: 1 1 0; width: auto; min-width: 40px; padding: 0 8px; }
                   .header-end { margin-left: 0; }
                   /* Laid over the words rather than pushing them down, so the
@@ -1506,6 +1403,21 @@ export default function TextMemorisationApp({ initialText = '', textData, onExit
                   </>
                 )}
 
+                {currentTab === 'music' && activeScore && (
+                  <ControlButton
+                    className="header-score"
+                    isOn={scoreView.isPlaying}
+                    disabled={!scoreView.isReady}
+                    onClick={() => { scoreView.isPlaying ? scoreView.pause() : scoreView.play(); track('music.play', scoreView.isPlaying ? 'pause' : 'play'); }}
+                    title="Play the written notes"
+                  >
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                      <path d={scoreView.isPlaying ? 'M6 5h4v14H6zM14 5h4v14h-4z' : 'M7 5l12 7-12 7z'} />
+                    </svg>
+                    {scoreView.isPlaying ? 'Pause score' : 'Play score'}
+                  </ControlButton>
+                )}
+
                 <div className="header-end">
                   {textData && (
                     <ControlButton className="ctl-icon ctl-plain desktop-only" onClick={printCard} title="Print as an A5 card" aria-label="Print as an A5 card">
@@ -1519,7 +1431,7 @@ export default function TextMemorisationApp({ initialText = '', textData, onExit
                         : <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />}
                     </svg>
                   </ControlButton>
-                  {currentTab === 'text' && (
+                  {(currentTab === 'text' || activeScore) && (
                     <ControlButton
                       className="ctl-icon ctl-plain phone-only"
                       onClick={() => { setIsControlsExpanded(!isControlsExpanded); track('text.controls', isControlsExpanded ? 'collapse' : 'expand'); }}
@@ -1537,6 +1449,20 @@ export default function TextMemorisationApp({ initialText = '', textData, onExit
                   )}
                 </div>
               </div>
+
+              {currentTab === 'music' && activeScore && (
+                <div id="practice-settings" className={`practice-settings ctl-grid${isControlsExpanded ? ' is-open' : ''}`}>
+                  <ScoreSettings
+                    view={scoreView}
+                    transpose={scoreTranspose}
+                    onTranspose={setScoreTranspose}
+                    isSaving={isSavingScore}
+                    onAdd={handleMusicXMLUpload}
+                    onDownload={handleDownloadScore}
+                    onRemove={handleRemoveMusicXML}
+                  />
+                </div>
+              )}
 
               {/* The settings: always there on a wide screen, called up on a phone */}
               {currentTab === 'text' && (
@@ -1671,8 +1597,8 @@ export default function TextMemorisationApp({ initialText = '', textData, onExit
               )}
             </div>
 
-            {/* Countdown visualizer */}
-            {isAutoAdvancing && (
+            {/* How far through the words we are */}
+            {isAutoAdvancing && currentTab === 'text' && (
               <div style={{ height: 3, flexShrink: 0, background: 'var(--gray-a4)' }}>
                 <div
                   ref={progressBarRef}
@@ -1858,166 +1784,19 @@ export default function TextMemorisationApp({ initialText = '', textData, onExit
 
                   {/* Music Tab Content */}
                   {currentTab === 'music' && (
-                    <div className="flex-1 overflow-y-auto" style={{
-                      height: '100%',
-                      backgroundColor: 'var(--gray-1)',
-                      paddingBottom: 0
-                    }}>
-                      <div className={`max-w-7xl mx-auto transition-colors ${isDarkMode ? 'text-white' : 'text-black'}`}>
-                        {/* Simple Playback Controls - at the top below nav */}
-                        {activeScore && (
-                          <Flex
-                            align="center"
-                            gap="3"
-                            wrap="wrap"
-                            px="4"
-                            py="3"
-                            style={{ position: 'sticky', top: 0, zIndex: 2, borderBottom: '1px solid var(--gray-a5)', background: 'var(--color-panel-solid)' }}
-                          >
-                            <Flex gap="2">
-                              <Button size="2" color={isPlayingMusic ? 'green' : undefined} onClick={handlePlayPause} style={{ minWidth: 76 }}>
-                                {isPlayingMusic ? 'Pause' : 'Play'}
-                              </Button>
-                              <Button size="2" variant="soft" color="gray" onClick={handleStop}>Stop</Button>
-                            </Flex>
-                            <Flex align="center" gap="2" ml="3">
-                              <Tooltip content="Move the score and its tab up or down by semitones, with the chords">
-                                <Text size="1" weight="medium" color="gray" style={{ textTransform: 'uppercase', letterSpacing: '0.05em' }}>Key</Text>
-                              </Tooltip>
-                              <IconButton variant="outline" size="2" aria-label="Down a semitone" onClick={() => { setScoreTranspose(Math.max(-11, scoreTranspose - 1)); track('music.transpose', 'down'); }}>
-                                <span style={{ fontSize: 15, fontWeight: 'bold', lineHeight: 1 }}>−</span>
-                              </IconButton>
-                              <Tooltip content={scoreTranspose ? 'Back to the written key' : 'The written key'}>
-                                <Text
-                                  size="2"
-                                  onClick={() => { if (scoreTranspose) { setScoreTranspose(0); track('music.transpose', 'reset'); } }}
-                                  style={{ width: 28, textAlign: 'center', fontVariantNumeric: 'tabular-nums', cursor: scoreTranspose ? 'pointer' : 'default', color: scoreTranspose ? '#3b82f6' : undefined }}
-                                >
-                                  {formatSteps(scoreTranspose)}
-                                </Text>
-                              </Tooltip>
-                              <IconButton variant="outline" size="2" aria-label="Up a semitone" onClick={() => { setScoreTranspose(Math.min(11, scoreTranspose + 1)); track('music.transpose', 'up'); }}>
-                                <span style={{ fontSize: 15, fontWeight: 'bold', lineHeight: 1 }}>+</span>
-                              </IconButton>
-                            </Flex>
-                            <Flex gap="2" ml="auto">
-                              <Button size="2" variant="outline" asChild disabled={isSavingScore}>
-                                <label style={{ cursor: 'pointer' }}>
-                                  <input
-                                    type="file"
-                                    accept=".xml,.musicxml,.mxl"
-                                    multiple
-                                    onChange={handleMusicXMLUpload}
-                                    style={{ display: 'none' }}
-                                  />
-                                  {isSavingScore ? 'Saving…' : 'Add score'}
-                                </label>
-                              </Button>
-                              <Tooltip content={scoreTranspose ? 'Save this score as MusicXML, in the key shown' : 'Save this score as MusicXML'}>
-                                <Button
-                                  size="2"
-                                  variant="outline"
-                                  onClick={() => {
-                                    downloadScore(activeScore, { title: textData?.title, transpose: scoreTranspose })
-                                      .then(() => track('music.score', 'download'))
-                                      .catch(error => alert(`Could not download the score: ${error.message}`));
-                                  }}
-                                >
-                                  Download
-                                </Button>
-                              </Tooltip>
-                              <Button size="2" variant="soft" color="red" onClick={handleRemoveMusicXML}>Remove</Button>
-                            </Flex>
-                          </Flex>
-                        )}
-
-                        {/* Content Area */}
-                        <div className="p-8">
-                          {/* Song info header */}
-                          {textData && (textData.title || textData.artist) && (
-                            <div style={{
-                              marginBottom: '2rem',
-                              paddingBottom: '1rem',
-                              borderBottom: '1px solid var(--gray-a5)'
-                            }}>
-                              {textData.title && (
-                                <div style={{ fontSize: '1.5em', fontWeight: '500', marginBottom: '0.25rem' }}>
-                                  {textData.title}
-                                </div>
-                              )}
-                              {textData.artist && (
-                                <div style={{
-                                  fontSize: '1.1em',
-                                  fontWeight: '300',
-                                  color: isDarkMode ? '#9ca3af' : '#6b7280',
-                                  marginBottom: '0.5rem'
-                                }}>
-                                  {textData.artist}
-                                </div>
-                              )}
-                            </div>
-                          )}
-
-                          {/* The song's scores, when there is more than one to choose from */}
-                          {scores.length > 1 && (
-                            <Flex gap="2" wrap="wrap" mb="4">
-                              {scores.map(score => (
-                                <Button
-                                  key={score.id}
-                                  size="2"
-                                  variant={score.id === activeScore?.id ? 'solid' : 'soft'}
-                                  color="gray"
-                                  onClick={() => { setActiveScoreId(score.id); track('music.score', 'switch'); }}
-                                >
-                                  {score.name}
-                                </Button>
-                              ))}
-                            </Flex>
-                          )}
-
-                          {/* XML Upload Section */}
-                          {!activeScore && (
-                            <div className={`border-2 border-dashed rounded-xl p-12 text-center transition-colors ${isDarkMode ? 'border-gray-600 bg-gray-800' : 'border-gray-300 bg-gray-50'
-                              }`}>
-                              <div className="mb-4">
-                                <svg className="mx-auto h-12 w-12" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M9 19V6l12-3v13M9 19c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zm12-3c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zM9 10l12-3" />
-                                </svg>
-                              </div>
-                              <h3 className={`text-lg font-medium mb-2 transition-colors ${isDarkMode ? 'text-white' : 'text-black'
-                                }`}>Add notation</h3>
-                              <p className={`text-sm mb-4 transition-colors ${isDarkMode ? 'text-gray-400' : 'text-gray-600'
-                                }`}>
-                                Upload MusicXML files (.xml, .musicxml or .mxl) to show the notation here and print it on the song's card
-                              </p>
-                              <label className={`inline-block px-4 py-2 border cursor-pointer transition-colors ${isDarkMode
-                                ? 'border-gray-600 text-gray-200 hover:border-gray-500 hover:bg-gray-700'
-                                : 'border-gray-300 text-black hover:border-black hover:bg-gray-50'
-                                }`}>
-                                <input
-                                  type="file"
-                                  accept=".xml,.musicxml,.mxl"
-                                  multiple
-                                  onChange={handleMusicXMLUpload}
-                                  className="hidden"
-                                />
-                                {isSavingScore ? 'Saving…' : 'Choose files'}
-                              </label>
-                            </div>
-                          )}
-
-                          {/* Sheet Music Display */}
-                          {activeScore && (
-                            <div
-                              ref={osmdContainerRef}
-                              className={`border rounded-xl p-4 transition-colors ${isDarkMode ? 'border-gray-700 bg-white' : 'border-gray-300 bg-white'
-                                }`}
-                              style={{ minHeight: '400px' }}
-                            />
-                          )}
-                        </div>
-                      </div>
-                    </div>
+                    <ScorePage
+                      scrollerRef={scoreView.scrollerRef}
+                      sheetRef={scoreView.sheetRef}
+                      error={scoreView.error}
+                      onPress={scoreView.goToPoint}
+                      title={textData?.title}
+                      artist={textData?.artist}
+                      scores={scores}
+                      activeScore={activeScore}
+                      onChoose={(id) => { setActiveScoreId(id); track('music.score', 'switch'); }}
+                      isSaving={isSavingScore}
+                      onAdd={handleMusicXMLUpload}
+                    />
                   )}
                 </div>
 
@@ -2039,7 +1818,7 @@ export default function TextMemorisationApp({ initialText = '', textData, onExit
                   songId={textData?.id}
                   stems={stems}
                   isDarkMode={isDarkMode}
-                  isYielding={isControlsExpanded && screenKind === 'phone' && currentTab === 'text'}
+                  isYielding={isControlsExpanded && screenKind === 'phone'}
                   onReclaim={() => setIsControlsExpanded(false)}
                   isStemsPanelOpen={isStemPlayerVisible}
                   onToggleStemsPanel={() => { setIsStemPlayerVisible(!isStemPlayerVisible); track('stems.panel', isStemPlayerVisible ? 'close' : 'open'); }}

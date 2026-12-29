@@ -74,3 +74,4 @@
 .ctl-file input { position: absolute; inset: 0; opacity: 0; cursor: pointer; font-size: 0; }
 .ctl-file:focus-within { outline: 2px solid var(--accent-8); outline-offset: 2px; }
 .score-size { gap: 16px; padding-left: 8px; min-width: 240px; }
+@media (min-width: 768px) { .ctl-row:has(.ctl-file) { min-width: 300px; } }
