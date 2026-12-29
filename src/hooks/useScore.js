@@ -4,6 +4,7 @@ import { scoreXml, transposeMusicXml } from '../utils/transposeXml';
 import { leadSheetXml } from '../utils/leadSheet';
 import { audioContext, loadFiddle } from '../utils/fiddle';
 import { TunePlayer, layOut } from '../utils/tunePlayer';
+import { splitPhrases } from '../utils/lesson';
 
 //
 // A MusicXML score on screen as a lead sheet: drawn, zoomed, and played.
@@ -20,7 +21,7 @@ export const MAX_TEMPO = 240;
 export const MIN_ZOOM = 0.35;
 export const MAX_ZOOM = 2;
 // Small enough on a phone for two or three bars to a line
-const NATURAL_ZOOM = { phone: 0.5, desktop: 0.9 };
+const NATURAL_ZOOM = { phone: 0.5, compare: 0.5, desktop: 0.9 };
 
 // The layout is measured in units of ten pixels at a zoom of 1
 const UNIT_PX = 10;
@@ -83,6 +84,7 @@ export function useScore({ score, scoreKey, isShown, transpose, screenKind, onPl
   const [isRepeatOn, setIsRepeatOn] = useState(false);
   const [chosen, setChosen] = useState(null); // { scoreKey, from, to }
   const [bars, setBars] = useState([]);
+  const [phrases, setPhrases] = useState([]); // the tune cut into bits short enough to learn
   const [isStretching, setIsStretching] = useState(false);
   const lastBar = bars.length ? bars[bars.length - 1].index : 0;
   const range = chosen?.scoreKey === scoreKey && chosen.to <= lastBar ? chosen : null;
@@ -116,6 +118,7 @@ export function useScore({ score, scoreKey, isShown, transpose, screenKind, onPl
     setIsReady(false);
     setIsPlaying(false);
     setBars([]);
+    setPhrases([]);
 
     const osmd = new OpenSheetMusicDisplay(sheet, {
       autoResize: true,
@@ -186,6 +189,7 @@ export function useScore({ score, scoreKey, isShown, transpose, screenKind, onPl
         setWrittenTempo(Math.round(bpm / beatRef.current));
         setTempoState(Math.round(bpm / beatRef.current));
         playerRef.current = player;
+        setPhrases(splitPhrases(player.timeline, osmd.Sheet.SourceMeasures));
         setIsReady(true);
       } catch (cause) {
         console.warn('The score is drawn but cannot be played:', cause);
@@ -455,7 +459,7 @@ export function useScore({ score, scoreKey, isShown, transpose, screenKind, onPl
     play, pause, toStart, goToPoint,
     tempo, writtenTempo, setTempo,
     isRepeatOn, setIsRepeatOn, hasClick, toggleClick,
-    bars, isStretching, loop, isLoopNarrowed: Boolean(loop && range), setLoopRange, barAt, hasTab, isTabShown, toggleTab,
+    bars, phrases, isStretching, loop, isLoopNarrowed: Boolean(loop && range), setLoopRange, barAt, hasTab, isTabShown, toggleTab,
     zoom, naturalZoom, slideZoom, commitZoom: letGo, zoomTo
   };
 }

@@ -15,6 +15,11 @@ import usePracticeSession from '../hooks/usePracticeSession';
 import { exportCard } from '../utils/printCard';
 import { downloadScore } from '../utils/transposeXml';
 import { useScore } from '../hooks/useScore';
+import { useLesson } from '../hooks/useLesson';
+import LessonBar from './LessonBar';
+import CompareSheet from './CompareSheet';
+import { versionsToCompare } from '../utils/compareVersions';
+import { markStatus } from '../utils/myTunes';
 import { useTuneNotes } from '../hooks/useTuneNotes';
 import { aboutTune } from '../data/facets';
 import { ScorePage, ScoreSettings, ScoreTransport } from './ScoreView';
@@ -828,6 +833,32 @@ export default function TextMemorisationApp({ initialText = '', isGuest = false,
     screenKind,
     onPlay: () => engine?.pause()
   });
+  // A guest only sees what's in a session, so only this song's own versions
+  const [isCompareOpen, setIsCompareOpen] = useState(false);
+  const comparable = useMemo(() => (textData ? versionsToCompare(textData, versions, isGuest ? null : tuneNotes?.sameTune) : []), [textData, versions, isGuest, tuneNotes]);
+  const lesson = useLesson({ view: scoreView, scoreId: activeScore?.id });
+  // Where it is on the list of what's being learnt
+  const [status, setStatus] = useState(textData?.status);
+  useEffect(() => { setStatus(textData?.status); }, [textData?.id, textData?.status]);
+  const saveStatus = async (song, next) => {
+    const before = status;
+    setStatus(next || 'new');
+    markStatus(song.id);
+    track('song.status', next || 'off');
+    try {
+      await updateText(song.id, { status: next || 'new' });
+      onTextDataUpdate?.();
+    } catch (error) {
+      console.error('Could not save the list:', error);
+      setStatus(before);
+      alert('That couldn’t be saved. Check the connection and try again.');
+    }
+  };
+  const startLesson = () => {
+    lesson.start();
+    if (!isGuest && status !== 'learning' && status !== 'learned') saveStatus(textData, 'learning');
+  };
+
   /** The words come with the backing track, the tune with its own player */
   const showTab = (tab) => {
     if (tab === 'music') engine?.pause();
@@ -1725,35 +1756,31 @@ export default function TextMemorisationApp({ initialText = '', isGuest = false,
                             {/* External Links */}
                             <div className="flex gap-2 mt-3" style={{ flexWrap: 'wrap' }}>
                               {/* Ultimate Guitar Button */}
+                              {textData.ultimateGuitarUrl && (
                               <a
-                                href={textData.ultimateGuitarUrl || '#'}
-                                target={textData.ultimateGuitarUrl ? '_blank' : '_self'}
+                                href={textData.ultimateGuitarUrl}
+                                target="_blank"
                                 rel="noopener noreferrer"
-                                className={`no-underline px-2 py-1.5 text-xs font-bold uppercase tracking-wider rounded-lg border-[1.5px] transition-all shadow-sm whitespace-nowrap ${textData.ultimateGuitarUrl
-                                  ? (isDarkMode ? 'bg-blue-600 text-white border-blue-500 hover:bg-blue-500 hover:shadow-md' : 'bg-black text-white border-black hover:bg-gray-800 hover:shadow-md')
-                                  : (isDarkMode ? 'bg-gray-800 border-gray-600 text-gray-500 cursor-not-allowed' : 'bg-gray-100 border-gray-300 text-gray-400 cursor-not-allowed')
-                                  }`}
+                                className={`no-underline px-2 py-1.5 text-xs font-bold uppercase tracking-wider rounded-lg border-[1.5px] transition-all shadow-sm whitespace-nowrap ${(isDarkMode ? 'bg-blue-600 text-white border-blue-500 hover:bg-blue-500 hover:shadow-md' : 'bg-black text-white border-black hover:bg-gray-800 hover:shadow-md')}`}
                                 style={{ textDecoration: 'none' }}
-                                onClick={(e) => !textData.ultimateGuitarUrl && e.preventDefault()}
                               >
                                 <span className="hidden sm:inline">Ultimate Guitar</span>
                                 <span className="sm:hidden">UG</span>
                               </a>
+                              )}
                               {/* Soundslice Button */}
+                              {textData.soundsliceUrl && (
                               <a
-                                href={textData.soundsliceUrl || '#'}
-                                target={textData.soundsliceUrl ? '_blank' : '_self'}
+                                href={textData.soundsliceUrl}
+                                target="_blank"
                                 rel="noopener noreferrer"
-                                className={`no-underline px-2 py-1.5 text-xs font-bold uppercase tracking-wider rounded-lg border-[1.5px] transition-all shadow-sm whitespace-nowrap ${textData.soundsliceUrl
-                                  ? (isDarkMode ? 'bg-blue-600 text-white border-blue-500 hover:bg-blue-500 hover:shadow-md' : 'bg-black text-white border-black hover:bg-gray-800 hover:shadow-md')
-                                  : (isDarkMode ? 'bg-gray-800 border-gray-600 text-gray-500 cursor-not-allowed' : 'bg-gray-100 border-gray-300 text-gray-400 cursor-not-allowed')
-                                  }`}
+                                className={`no-underline px-2 py-1.5 text-xs font-bold uppercase tracking-wider rounded-lg border-[1.5px] transition-all shadow-sm whitespace-nowrap ${(isDarkMode ? 'bg-blue-600 text-white border-blue-500 hover:bg-blue-500 hover:shadow-md' : 'bg-black text-white border-black hover:bg-gray-800 hover:shadow-md')}`}
                                 style={{ textDecoration: 'none' }}
-                                onClick={(e) => !textData.soundsliceUrl && e.preventDefault()}
                               >
                                 <span className="hidden sm:inline">Soundslice</span>
                                 <span className="sm:hidden">SS</span>
                               </a>
+                              )}
                               <button
                                 type="button"
                                 onClick={() => { setIsOriginsOpen(true); track('origins', 'open'); }}
@@ -1795,9 +1822,13 @@ export default function TextMemorisationApp({ initialText = '', isGuest = false,
                       title={textData?.title}
                       artist={textData?.artist}
                       about={about}
+                      lesson={{ ...lesson, start: startLesson }}
+                      song={{ ...textData, status }}
+                      onStatus={isGuest ? undefined : saveStatus}
                       scores={versions}
                       isGuest={isGuest}
                       onOrigins={() => setIsOriginsOpen(true)}
+                      onCompare={comparable.length > 1 ? () => { scoreView.pause(); setIsCompareOpen(true); track('compare', 'open'); } : undefined}
                       onVote={() => { saveVersionNotes(withVote(versionNotes, activeScore.id, voter)); track('music.version', 'vote'); }}
                       onDescribe={(words) => saveVersionNotes({ ...versionNotes, [activeScore.id]: { ...versionNotes[activeScore.id], ...words } })}
                       activeScore={activeScore}
@@ -1821,6 +1852,12 @@ export default function TextMemorisationApp({ initialText = '', isGuest = false,
                 />
                 </div>
 
+                {isCompareOpen && comparable.length > 1 && (
+                  <CompareSheet options={comparable} startId={activeScore?.id} onClose={() => setIsCompareOpen(false)} onAdd={isGuest ? undefined : handleMusicXMLUpload} isSaving={isSavingScore} />
+                )}
+                {currentTab === 'music' && activeScore && lesson.isOn && (
+                  <LessonBar lesson={lesson} onCanPlay={isGuest ? undefined : () => saveStatus(textData, 'learned')} />
+                )}
                 {currentTab === 'music' && activeScore && <ScoreTransport view={scoreView} />}
 
                 {/* Backing track transport: waveform, A-B loop, speed and pitch.

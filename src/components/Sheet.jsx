@@ -6,7 +6,7 @@ import { Dialog } from '@radix-ui/themes';
  * browsers lay their own toolbar over the foot of the page, so whatever they
  * cover is measured and the sheet is lifted clear of it.
  */
-export default function Sheet({ title, foot, onClose, maxWidth = '560px', children }) {
+export default function Sheet({ title, foot, onClose, maxWidth = '560px', className = '', children }) {
   const [sheet, setSheet] = useState(null); // state, as it's put on the page a moment after this is
 
   useLayoutEffect(() => {
@@ -29,7 +29,7 @@ export default function Sheet({ title, foot, onClose, maxWidth = '560px', childr
   }, [sheet]);
 
   return (
-    <Dialog.Content ref={setSheet} maxWidth={maxWidth} className="filter-sheet" aria-describedby={undefined} onOpenAutoFocus={event => event.preventDefault()}>
+    <Dialog.Content ref={setSheet} maxWidth={maxWidth} className={`filter-sheet ${className}`} aria-describedby={undefined} onOpenAutoFocus={event => event.preventDefault()}>
       <div className="filter-head">
         <Dialog.Title mb="0" className="filter-title">{title}</Dialog.Title>
         <button type="button" className="sheet-close" aria-label="Close" onClick={onClose}>

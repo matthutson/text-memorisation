@@ -5,6 +5,7 @@ import { MAX_TEMPO, MAX_ZOOM, MIN_TEMPO, MIN_ZOOM } from '../hooks/useScore';
 import { formatSteps } from '../utils/chords';
 import { track } from '../utils/usage';
 import { Explain } from './Words';
+import { StatusMenu } from './StatusMenu';
 import './sessions.css';
 
 const FilePicker = ({ label, onChange, disabled }) => (
@@ -280,7 +281,7 @@ const LoopHandles = ({ bars, loop, barAt, onChange, scrollerRef }) => {
 };
 
 /** The page of music, as wide as the screen allows */
-export const ScorePage = ({ view, scrollerRef, sheetRef, error, onPress, title, artist, about = [], scores, activeScore, onChoose, isSaving, onAdd, isGuest = false, onOrigins, onVote, onDescribe }) => {
+export const ScorePage = ({ view, scrollerRef, sheetRef, error, onPress, title, artist, about = [], scores, activeScore, onChoose, isSaving, onAdd, isGuest = false, onOrigins, onVote, onDescribe, lesson, song, onStatus, onCompare }) => {
   const info = activeScore && (
     <VersionInfo key={activeScore.id} version={activeScore} canVote={scores.length > 1} isGuest={isGuest} onVote={onVote} onDescribe={onDescribe} />
   );
@@ -355,6 +356,13 @@ export const ScorePage = ({ view, scrollerRef, sheetRef, error, onPress, title, 
           {isPlain && info}
           <ControlButton onClick={onOrigins}>Origins</ControlButton>
         </div>
+        {!lesson?.isOn && (
+          <div className="score-tools">
+            <ControlButton className="is-main" disabled={!lesson?.canStart} onClick={lesson?.start}>{lesson?.hasBegun ? 'Carry on learning' : 'Learn this'}</ControlButton>
+            {onCompare && <ControlButton onClick={onCompare} aria-label="Compare versions">Compare</ControlButton>}
+            {onStatus && <StatusMenu song={song} onChange={onStatus} />}
+          </div>
+        )}
         {scores.length > 1 && (
           <div className="score-choice" role="group" aria-label="Versions">
             {scores.map(item => (
@@ -366,7 +374,7 @@ export const ScorePage = ({ view, scrollerRef, sheetRef, error, onPress, title, 
         )}
         {!isPlain && info}
         {error && <p role="alert" style={{ margin: 16, color: '#ce2c31' }}>{error}</p>}
-        <div className="score-stage">
+        <div className={`score-stage${lesson?.isCovered ? ' is-covered' : ''}`}>
           <div ref={sheetRef} className="score-sheet" onClick={onPress} />
           {view.loop && !view.isStretching && (
             <LoopHandles bars={view.bars} loop={view.loop} barAt={view.barAt} onChange={view.setLoopRange} scrollerRef={scrollerRef} />
