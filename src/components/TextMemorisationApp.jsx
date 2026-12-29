@@ -3,7 +3,7 @@ import { Flex, Button, IconButton, Slider as RadixSlider, Text, Tooltip } from '
 import { addScore, isMissingColumn, removeScore, updateText } from '../utils/storage';
 import StemPlayerWrapper from './StemPlayerWrapper';
 import SongPlayer from './SongPlayer';
-import { ControlButton, ControlRow, Field, Stepper } from './Controls';
+import { ControlButton, ControlRow, Field, SettingsPanel, Stepper } from './Controls';
 import { boolOr, loadSettings, numberOr, saveSettings } from '../utils/practiceSettings';
 import { hasTiming, positionAt, timeAt, toAnchors, withAnchors } from '../utils/scrollTiming';
 import { vocalAnchors } from '../utils/vocalTiming';
@@ -13,7 +13,7 @@ import usePracticeSession from '../hooks/usePracticeSession';
 import { exportCard } from '../utils/printCard';
 import { downloadScore } from '../utils/transposeXml';
 import { useScore } from '../hooks/useScore';
-import { ScorePage, ScoreSettings } from './ScoreView';
+import { ScorePage, ScoreSettings, ScoreTransport } from './ScoreView';
 
 /** 74.3 seconds as 1:14 */
 const formatClock = (seconds) => {
@@ -51,7 +51,6 @@ export default function TextMemorisationApp({ initialText = '', textData, onExit
   }, [textData?.id, textData?.stems]); // Re-run when textData or stems change
   const [isStemPlayerVisible, setIsStemPlayerVisible] = useState(false);
   const [isControlsExpanded, setIsControlsExpanded] = useState(false);
-  const [isYouTubeVisible, setIsYouTubeVisible] = useState(false);
   const [visibility, setVisibility] = useState(() => numberOr(saved.visibility, 100, { min: 0, max: 100 }));
   const [isEditing, setIsEditing] = useState(!initialText);
   const [fontSize, setFontSize] = useState(() => numberOr(saved.fontSize, window.innerWidth < 768 ? 10 : 12, { min: 8, max: 40 }));
@@ -150,7 +149,7 @@ export default function TextMemorisationApp({ initialText = '', textData, onExit
   const [metronomeBPM, setMetronomeBPM] = useState(() => numberOr(saved.metronomeBPM, 120, { min: 30, max: 300 }));
   const [metronomeMeter, setMetronomeMeter] = useState(() => numberOr(saved.metronomeMeter, 4, { min: 1, max: 12 }));
   const [currentTab, setCurrentTab] = useState('text'); // 'text' or 'music'
-  // The song's MusicXML scores, and the one on show in the Music tab
+  // The song's MusicXML scores, and the one on show in the Tune tab
   const [scores, setScores] = useState(() => textData?.scores || []);
   const [activeScoreId, setActiveScoreId] = useState(null);
   const [isSavingScore, setIsSavingScore] = useState(false);
@@ -837,6 +836,14 @@ export default function TextMemorisationApp({ initialText = '', textData, onExit
     screenKind,
     onPlay: () => engine?.pause()
   });
+  /** The words come with the backing track, the tune with its own player */
+  const showTab = (tab) => {
+    if (tab === 'music') engine?.pause();
+    setIsControlsExpanded(false);
+    setCurrentTab(tab);
+    track(`tab.${tab}`);
+  };
+
   const pauseScore = scoreView.pause;
   useEffect(() => { if (isSongPlaying) pauseScore(); }, [isSongPlaying, pauseScore]);
 
@@ -1340,7 +1347,7 @@ export default function TextMemorisationApp({ initialText = '', textData, onExit
                 .header-row { display: flex; align-items: center; gap: 12px; padding: 4px 12px; }
                 .header-slider { display: flex; align-items: center; height: 44px; width: 160px; }
                 .header-end { display: flex; margin-left: auto; }
-                .header-score { flex: 0 0 140px; }
+                .header-tablature { flex: 0 0 64px; }
                 .header-tab { flex: 0 0 auto; padding: 0 14px; }
                 .header-tab.is-on { background: var(--gray-a5) !important; color: var(--gray-12) !important; }
                 .practice-settings { border-top: 1px solid var(--gray-a4); }
@@ -1351,9 +1358,7 @@ export default function TextMemorisationApp({ initialText = '', textData, onExit
                   .header-row { gap: 8px; padding: 4px 8px; }
                   .header-tab { min-width: 48px; padding: 0 8px; }
                   .header-label { display: none; }
-                  .header-score { flex: 1 1 0; }
                   .header-slider { flex: 1 1 0; width: auto; min-width: 40px; padding: 0 8px; }
-                  .header-end { margin-left: 0; }
                   /* Laid over the words rather than pushing them down, so the
                      page stays put and a change of size can be seen as it is made */
                   .practice-settings {
@@ -1380,8 +1385,8 @@ export default function TextMemorisationApp({ initialText = '', textData, onExit
                     has sheet music to switch to */}
                 <div className={scores.length || currentTab === 'music' ? undefined : 'desktop-only'}>
                   <ControlRow>
-                    <ControlButton className="header-tab" isOn={currentTab === 'text'} onClick={() => { setCurrentTab('text'); track('tab.text'); }}>Text</ControlButton>
-                    <ControlButton className="header-tab" isOn={currentTab === 'music'} onClick={() => { setCurrentTab('music'); setIsControlsExpanded(false); track('tab.music'); }}>Music</ControlButton>
+                    <ControlButton className="header-tab" isOn={currentTab === 'text'} onClick={() => showTab('text')}>Words</ControlButton>
+                    <ControlButton className="header-tab" isOn={currentTab === 'music'} onClick={() => showTab('music')}>Tune</ControlButton>
                   </ControlRow>
                 </div>
 
@@ -1403,18 +1408,15 @@ export default function TextMemorisationApp({ initialText = '', textData, onExit
                   </>
                 )}
 
-                {currentTab === 'music' && activeScore && (
+                {currentTab === 'music' && activeScore && scoreView.hasTab && (
                   <ControlButton
-                    className="header-score"
-                    isOn={scoreView.isPlaying}
-                    disabled={!scoreView.isReady}
-                    onClick={() => { scoreView.isPlaying ? scoreView.pause() : scoreView.play(); track('music.play', scoreView.isPlaying ? 'pause' : 'play'); }}
-                    title="Play the written notes"
+                    className="header-tablature"
+                    isOn={scoreView.isTabShown}
+                    onClick={() => { scoreView.toggleTab(); track('music.tab', scoreView.isTabShown ? 'hide' : 'show'); }}
+                    title={scoreView.isTabShown ? 'Hide the guitar tab' : 'Show the guitar tab'}
+                    aria-label="Guitar tab"
                   >
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                      <path d={scoreView.isPlaying ? 'M6 5h4v14H6zM14 5h4v14h-4z' : 'M7 5l12 7-12 7z'} />
-                    </svg>
-                    {scoreView.isPlaying ? 'Pause score' : 'Play score'}
+                    Tab
                   </ControlButton>
                 )}
 
@@ -1451,7 +1453,7 @@ export default function TextMemorisationApp({ initialText = '', textData, onExit
               </div>
 
               {currentTab === 'music' && activeScore && (
-                <div id="practice-settings" className={`practice-settings ctl-grid${isControlsExpanded ? ' is-open' : ''}`}>
+                <SettingsPanel data-over="paper" id="practice-settings" isOpen={isControlsExpanded}>
                   <ScoreSettings
                     view={scoreView}
                     transpose={scoreTranspose}
@@ -1461,14 +1463,15 @@ export default function TextMemorisationApp({ initialText = '', textData, onExit
                     onDownload={handleDownloadScore}
                     onRemove={handleRemoveMusicXML}
                   />
-                </div>
+                </SettingsPanel>
               )}
 
               {/* The settings: always there on a wide screen, called up on a phone */}
               {currentTab === 'text' && (
-                <div id="practice-settings" className={`practice-settings ctl-grid${isControlsExpanded ? ' is-open' : ''}`}>
+                <SettingsPanel id="practice-settings" isOpen={isControlsExpanded}>
                   <Stepper
                     label="Text size"
+                    isPreviewed
                     value={fontSize}
                     isChanged={!autoFit}
                     canLess={fontSize > 8}
@@ -1480,6 +1483,7 @@ export default function TextMemorisationApp({ initialText = '', textData, onExit
                   />
                   <Stepper
                     label="Column width"
+                    isPreviewed
                     value={columnWidth}
                     isChanged={!autoFit}
                     canLess={columnWidth > 80}
@@ -1491,6 +1495,7 @@ export default function TextMemorisationApp({ initialText = '', textData, onExit
                   />
                   <Stepper
                     label="First words kept"
+                    isPreviewed
                     value={anchorWords}
                     isChanged={anchorWords !== 2}
                     canLess={anchorWords > 0}
@@ -1593,7 +1598,7 @@ export default function TextMemorisationApp({ initialText = '', textData, onExit
                       <ControlButton onClick={printCard} style={{ flex: '0 0 44px' }}>Print A5 card</ControlButton>
                     </div>
                   )}
-                </div>
+                </SettingsPanel>
               )}
             </div>
 
@@ -1622,7 +1627,6 @@ export default function TextMemorisationApp({ initialText = '', textData, onExit
                 {/* Text Display */}
                 <div className={`flex-1 min-w-0 overflow-hidden relative transition-colors ${isDarkMode ? 'bg-gray-900' : 'bg-gray-50'
                   }`}>
-                  {/* YouTube toggle button - moved to bottom bar */}
 
                   {/* Text Tab Content */}
                   {currentTab === 'text' && (
@@ -1807,13 +1811,17 @@ export default function TextMemorisationApp({ initialText = '', textData, onExit
                   textId={textData?.id}
                   youtubeUrl={textData?.youtubeUrl || ''}
                   isDarkMode={isDarkMode}
-                  isVisible={isStemPlayerVisible}
+                  isVisible={isStemPlayerVisible && currentTab === 'text'}
                   onStemsUpdate={onTextDataUpdate}
                   engine={engine}
                 />
                 </div>
 
-                {/* Backing track transport: waveform, A-B loop, speed and pitch */}
+                {currentTab === 'music' && activeScore && <ScoreTransport view={scoreView} />}
+
+                {/* Backing track transport: waveform, A-B loop, speed and pitch.
+                    It belongs to the words; out of sight it keeps its place */}
+                <div style={{ display: currentTab === 'text' ? undefined : 'none', flexShrink: 0 }}>
                 <SongPlayer
                   songId={textData?.id}
                   stems={stems}
@@ -1826,69 +1834,7 @@ export default function TextMemorisationApp({ initialText = '', textData, onExit
                   bpm={metronomeBPM}
                   meter={metronomeMeter}
                 />
-
-                {/* YouTube Video Container - Bottom of screen */}
-                {textData?.youtubeUrl && (
-                  <div className={`transition-all duration-300 border-t flex-shrink-0 ${isDarkMode ? 'border-gray-700 bg-gray-800' : 'border-gray-200 bg-white'
-                    } ${isYouTubeVisible ? 'h-[50vh] md:h-[12.5vh]' : 'h-12'}`}
-                  >
-                    {!isYouTubeVisible ? (
-                      <div className="h-full flex items-center justify-center">
-                        <button
-                          onClick={() => setIsYouTubeVisible(true)}
-                          className={`px-4 py-2 rounded-lg transition-colors flex items-center gap-2 ${isDarkMode
-                            ? 'bg-gray-700 text-white hover:bg-gray-600'
-                            : 'bg-gray-100 text-black hover:bg-gray-200'
-                            }`}
-                        >
-                          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                            <polygon points="5 3 19 12 5 21 5 3" />
-                          </svg>
-                          <span className="text-sm font-medium">Load YouTube Video</span>
-                        </button>
-                      </div>
-                    ) : (
-                      <div className="p-4 h-full flex flex-col">
-                        <div className="flex items-center justify-between mb-3">
-                          <span className={`text-xs uppercase tracking-wider font-medium ${isDarkMode ? 'text-gray-400' : 'text-gray-600'
-                            }`}>Video</span>
-                          <button
-                            onClick={() => setIsYouTubeVisible(false)}
-                            className={`transition-colors ${isDarkMode ? 'text-gray-400 hover:text-white' : 'text-gray-600 hover:text-black'
-                              }`}
-                            title="Hide video"
-                          >
-                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                              <line x1="18" y1="6" x2="6" y2="18" />
-                              <line x1="6" y1="6" x2="18" y2="18" />
-                            </svg>
-                          </button>
-                        </div>
-                        <div className="flex-1 flex items-center justify-center" style={{ overflow: 'hidden' }}>
-                          <div style={{
-                            width: '100%',
-                            height: '100%',
-                            maxWidth: '1200px',
-                            position: 'relative'
-                          }}>
-                            <iframe
-                              src={`${textData.youtubeUrl.replace('watch?v=', 'embed/')}?loop=1&playlist=${textData.youtubeUrl.split('v=')[1]?.split('&')[0]}`}
-                              style={{
-                                width: '100%',
-                                height: '100%',
-                                borderRadius: '8px'
-                              }}
-                              frameBorder="0"
-                              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                              allowFullScreen
-                              title="YouTube video"
-                            />
-                          </div>
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                )}
+                </div>
               </div>
             </div>
           </div>

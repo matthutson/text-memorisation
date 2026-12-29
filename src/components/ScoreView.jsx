@@ -15,7 +15,7 @@ const FilePicker = ({ label, onChange, disabled }) => (
 /** The score's settings, laid out like the settings for the words */
 export const ScoreSettings = ({ view, transpose, onTranspose, isSaving, onAdd, onDownload, onRemove }) => (
   <>
-    <Field label="Size" wide>
+    <Field label="Size" wide isPreviewed>
       <div className="ctl-line score-size">
         <Slider
           value={[Math.round(view.zoom * 100)]}
@@ -47,29 +47,65 @@ export const ScoreSettings = ({ view, transpose, onTranspose, isSaving, onAdd, o
       onReset={() => { onTranspose(0); track('music.transpose', 'reset'); }}
       resetHint="Back to the written key"
     />
-    <Stepper
-      label="Score tempo"
-      value={view.tempo ?? '–'}
-      isChanged={view.tempo !== view.writtenTempo}
-      canLess={view.isReady && view.tempo > 20}
-      canMore={view.isReady && view.tempo < 300}
-      onLess={() => { view.setTempo(view.tempo - 5); track('music.tempo', 'slower'); }}
-      onMore={() => { view.setTempo(view.tempo + 5); track('music.tempo', 'faster'); }}
-      onReset={() => view.setTempo(view.writtenTempo)}
-      resetHint="Back to the written tempo"
-    />
-    <Field label="Score file" wide>
+    <Field label="Sheet music" wide>
       <ControlRow>
         <FilePicker label={isSaving ? 'Saving…' : 'Add'} onChange={onAdd} disabled={isSaving} />
         <ControlButton onClick={onDownload}>Download</ControlButton>
         <ControlButton className="ctl-remove" onClick={onRemove}>Remove</ControlButton>
       </ControlRow>
     </Field>
-    <div className="ctl-field is-wide">
-      <ControlButton onClick={view.toStart} disabled={!view.isReady}>Back to the start</ControlButton>
-    </div>
   </>
 );
+
+/** Plays the tune: repeat and start on the left, tempo on the right */
+export const ScoreTransport = ({ view }) => {
+  const { isReady, isPlaying, play, pause, toStart, isRepeatOn, setIsRepeatOn, tempo, writtenTempo, setTempo } = view;
+  return (
+  <div className="player score-transport" role="group" aria-label="Play the tune">
+    <div>
+      <button
+        type="button"
+        className={`tp-btn${isRepeatOn ? ' is-on' : ''}`}
+        onClick={() => { setIsRepeatOn(!isRepeatOn); track('music.repeat', isRepeatOn ? 'off' : 'on'); }}
+        title={isRepeatOn ? 'Stop repeating the tune' : 'Play the tune over and over'}
+        aria-label="Repeat the tune"
+        aria-pressed={isRepeatOn}
+      >
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M17 2l4 4-4 4M3 11V9a3 3 0 0 1 3-3h15M7 22l-4-4 4-4M21 13v2a3 3 0 0 1-3 3H3" /></svg>
+      </button>
+      <button type="button" className="tp-btn" onClick={toStart} disabled={!isReady} title="Back to the start" aria-label="Back to the start">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M5 5h2.5v14H5zM19 5v14L8.5 12z" /></svg>
+      </button>
+    </div>
+    <button
+      type="button"
+      className="tp-play"
+      disabled={!isReady}
+      onClick={() => { isPlaying ? pause() : play(); track('music.play', isPlaying ? 'pause' : 'play'); }}
+      aria-label={isPlaying ? 'Pause' : 'Play'}
+    >
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d={isPlaying ? 'M6 5h4v14H6zM14 5h4v14h-4z' : 'M7 5l12 7-12 7z'} /></svg>
+    </button>
+    <ControlRow>
+      <ControlButton onClick={() => { setTempo(tempo - 5); track('music.tempo', 'slower'); }} disabled={!isReady || tempo <= 20} aria-label="Slower">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M5 12h14" /></svg>
+      </ControlButton>
+      <ControlButton
+        className={`ctl-value${tempo !== writtenTempo ? ' is-changed' : ''}`}
+        onClick={() => setTempo(writtenTempo)}
+        disabled={!isReady}
+        title="Beats a minute. Press for the written tempo"
+        aria-label={`Tempo: ${tempo} beats a minute. Back to the written tempo`}
+      >
+        {tempo ?? '–'}
+      </ControlButton>
+      <ControlButton onClick={() => { setTempo(tempo + 5); track('music.tempo', 'faster'); }} disabled={!isReady || tempo >= 300} aria-label="Faster">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+      </ControlButton>
+    </ControlRow>
+  </div>
+  );
+};
 
 /** The page of music, as wide as the screen allows */
 export const ScorePage = ({ scrollerRef, sheetRef, error, onPress, title, artist, scores, activeScore, onChoose, isSaving, onAdd }) => (
@@ -99,7 +135,7 @@ export const ScorePage = ({ scrollerRef, sheetRef, error, onPress, title, artist
     {!activeScore ? (
       <div className="score-empty">
         <div>
-          <div className="score-title">No sheet music yet</div>
+          <div className="score-title">No tune yet</div>
           <div className="ctl-note">Add a MusicXML file (.xml, .musicxml or .mxl) to read and play it here.</div>
         </div>
         <FilePicker label={isSaving ? 'Saving…' : 'Choose a file'} onChange={onAdd} disabled={isSaving} />

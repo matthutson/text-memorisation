@@ -609,46 +609,6 @@ export default function SongPlayer({
       )}
 
       <style>{`
-        .player {
-          flex-shrink: 0;
-          border-top: 1px solid var(--gray-a5);
-          background: var(--color-panel-solid);
-          color: var(--gray-12);
-          user-select: none;
-          -webkit-user-select: none;
-        }
-        .player-transport {
-          display: grid;
-          grid-template-columns: 44px minmax(0, 1fr) auto minmax(0, 1fr) 44px;
-          align-items: center;
-          gap: 8px;
-          padding: 8px 12px;
-        }
-        .player-buttons { display: flex; align-items: center; gap: 12px; }
-        .tp-btn, .tp-play {
-          display: inline-flex;
-          align-items: center;
-          justify-content: center;
-          flex-shrink: 0;
-          width: 44px;
-          height: 44px;
-          margin: 0;
-          padding: 0;
-          border: 0;
-          border-radius: 50%;
-          background: transparent;
-          color: var(--gray-12);
-          cursor: pointer;
-          touch-action: manipulation;
-          -webkit-tap-highlight-color: transparent;
-        }
-        /* Only play is filled in: it is the one the eye should go to */
-        .tp-play { width: 72px; height: 48px; border-radius: 24px; background: var(--accent-9); color: #fff; }
-        .tp-btn.is-on { background: var(--accent-a4); color: var(--accent-11); }
-        .tp-btn:active { background: var(--gray-a4); }
-        .tp-play:active { background: var(--accent-10); }
-        .tp-btn:focus-visible, .tp-play:focus-visible { outline: 2px solid var(--accent-8); outline-offset: 2px; }
-        .tp-clock { font-size: 13px; font-variant-numeric: tabular-nums; color: var(--gray-11); white-space: nowrap; }
         .player-advanced { display: flex; }
         @media (max-width: 767px) { .player-advanced { display: none; } }
       `}</style>
