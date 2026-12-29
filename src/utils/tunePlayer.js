@@ -11,10 +11,11 @@ import { OPEN_G } from './fiddle';
 // Positions are in quarter notes from the start of the tune as it is played.
 //
 
-const LOOK_AHEAD = 0.15;       // seconds of music handed over at a time
+const LOOK_AHEAD = 0.22;       // seconds of music handed over at a time
 const LOOK_AHEAD_HIDDEN = 1.5; // a page out of sight only gets to run once a second
 const EVERY = 25;              // milliseconds between looks
 const GRACE = 0.07;            // seconds a grace note takes
+const GRACES = 0.13;           // and the most that a run of them takes
 const TINY = 1e-6;
 
 // The score counts from an octave under MIDI
@@ -106,11 +107,34 @@ function settleNotes(steps) {
 }
 
 /**
+ * The upbeat of a part and the short bar at the end of the one before should
+ * make a whole bar between them. Often they do not as written, and followed to
+ * the letter the beat would trip there. Players hold or clip the last note
+ * instead, and so does this: it says how much longer that bar has to be.
+ */
+const evenOut = (bars, isUpbeat, beatIn, fullLength, lastNoteAt) => {
+  const main = bars.map((_, i) => i).filter(i => !isUpbeat[i]);
+  main.forEach((i, k) => {
+    // From this first beat to the next one, which may be the first of the tune again
+    const isLast = k === main.length - 1;
+    const after = isLast ? [...bars.slice(i + 1), ...bars.slice(0, main[0])] : bars.slice(i + 1, main[k + 1]);
+    const span = after.reduce((sum, bar) => sum + bar.length, bars[i].length);
+    const beat = beatIn(bars[i]);
+    const over = span - Math.floor(span / beat + TINY) * beat;
+    if (over < 0.01 || beat - over < 0.01) return;
+    const isClipped = over < beat / 2 - TINY || (Math.abs(over - beat / 2) < TINY && span > fullLength(bars[i]));
+    if (!isClipped) bars[i].length += beat - over;
+    else if (lastNoteAt(bars[i]) < bars[i].length - over - 0.2) bars[i].length -= over;
+    else if (after.length) bars[i].length += beat - over; // no room to clip it, so hold it
+  });
+};
+
+/**
  * The tune as it is played:
  *  steps: { at, source, notes, iterator }, one for each place the playhead stands.
  *         `source` is where it is on the page, which a repeat comes back to
  *  bars:  { index, start, length }, once for every time a bar is played
- *  beats: { at, isFirst }
+ *  beats: { at, isFirst, length }
  */
 export function layOut(osmd) {
   const measures = osmd.Sheet.SourceMeasures;
@@ -131,35 +155,50 @@ export function layOut(osmd) {
   settleNotes(page.flat());
 
   // Then as it is played
-  let start = 0;
-  const bars = playingOrder(measures).map(index => {
-    const bar = { index, start, length: quarters(measures[index].Duration) };
-    start += bar.length;
-    return bar;
-  });
-  const steps = bars.flatMap(bar => page[bar.index].map(step => ({ ...step, at: bar.start + step.offset })));
-
-  const beats = [];
+  const bars = playingOrder(measures).map(index => ({ index, length: quarters(measures[index].Duration) }));
   const fullLength = (bar) => {
     const signature = measures[bar.index].ActiveTimeSignature;
     return signature?.Denominator ? (4 * signature.Numerator) / signature.Denominator : bar.length;
   };
   const isShort = (bar) => Boolean(bar) && bar.length < fullLength(bar) - TINY;
   let isPartEnd = false; // the bar before was a short one with its upbeat still to come
-  bars.forEach((bar, i) => {
+  const isUpbeat = bars.map((bar, i) => {
     // A short bar is an upbeat, counted from its end, or the last of a part,
     // cut short to leave room for the upbeat that comes after it
-    const isUpbeat = isShort(bar) && (i === 0 || isPartEnd || (measures[bar.index].ImplicitMeasure && bars[i + 1] && !isShort(bars[i + 1])));
-    isPartEnd = isShort(bar) && !isUpbeat;
-    const missing = isUpbeat ? fullLength(bar) - bar.length : 0;
-    const beat = beatOf(measures[bar.index].ActiveTimeSignature);
+    const isOne = isShort(bar) && (i === 0 || isPartEnd || (measures[bar.index].ImplicitMeasure && Boolean(bars[i + 1]) && !isShort(bars[i + 1])));
+    isPartEnd = isShort(bar) && !isOne;
+    return isOne;
+  });
+  const beatIn = (bar) => beatOf(measures[bar.index].ActiveTimeSignature);
+  const written = bars.map(bar => bar.length);
+  evenOut(bars, isUpbeat, beatIn, fullLength, bar => Math.max(0, ...page[bar.index].filter(step => step.notes.length).map(step => step.offset)));
+
+  let start = 0;
+  bars.forEach(bar => { bar.start = start; start += bar.length; });
+  const steps = bars.flatMap((bar, i) => page[bar.index].map(step => {
+    // The last note of a bar made longer or shorter goes with it
+    const notes = bar.length === written[i] ? step.notes : step.notes.map(note => {
+      const isLast = Math.abs(step.offset + note.length - written[i]) < 0.01;
+      return { ...note, length: isLast ? bar.length - step.offset : Math.min(note.length, bar.length - step.offset) };
+    });
+    return { ...step, notes, at: bar.start + step.offset };
+  }));
+
+  const beats = [];
+  bars.forEach((bar, i) => {
+    const missing = isUpbeat[i] ? fullLength(bar) - bar.length : 0;
+    const beat = beatIn(bar);
     for (let at = Math.ceil(missing / beat - TINY) * beat; at < missing + bar.length - TINY; at += beat) {
-      beats.push({ at: bar.start + at - missing, isFirst: at < TINY });
+      beats.push({ at: bar.start + at - missing, isFirst: at < TINY, length: beat });
     }
   });
 
+  // In the odd bar that is written too long, a click hard up against the first
+  // of the next bar sounds like a stumble, so it is left out
+  const clicks = beats.filter((beat, i) => beat.isFirst || !beats[i + 1] || beats[i + 1].at - beat.at >= beat.length / 2 - TINY);
+
   const end = bars[bars.length - 1];
-  return { steps, bars, beats, length: end ? end.start + end.length : 0 };
+  return { steps, bars, beats: clicks, length: end ? end.start + end.length : 0 };
 }
 
 export class TunePlayer {
@@ -197,7 +236,7 @@ export class TunePlayer {
       if (time > until) break;
       this.reached = next;
       if (next >= end - TINY) {
-        if (this.loop) this.beginAt(this.loop.start, time);
+        if (this.loop) this.beginAt(this.loop.start, this.comeRound(time));
         else this.endsAt = time;
         continue;
       }
@@ -224,15 +263,43 @@ export class TunePlayer {
     }
   };
 
+  /**
+   * When the loop starts again after ending at `time`. The bars gone round may
+   * not add up to whole beats, an upbeat being left out say, so the start waits
+   * for the beat, and any click in the wait is made.
+   */
+  comeRound(time) {
+    const { start, end } = this.loop;
+    const inside = this.timeline.beats.filter(beat => beat.at >= start - TINY && beat.at < end - TINY);
+    if (!inside.length) return time;
+    const last = inside[inside.length - 1];
+    const gap = end - last.at + inside[0].at - start;
+    const whole = Math.ceil(gap / last.length - 0.01) * last.length;
+    for (let at = last.at + last.length; at < last.at + whole - TINY; at += last.length) {
+      if (this.hasClick && at >= end - TINY) this.fiddle.click(time + ((at - end) * 60) / this.bpm, false);
+    }
+    return time + (Math.max(0, whole - gap) * 60) / this.bpm;
+  }
+
+  /** Grace notes come before the beat, out of the note before, so the note itself is on it */
+  gracesOf(step) {
+    const graces = (step?.notes || []).filter(note => note.isGrace);
+    const each = Math.min(GRACE, GRACES / Math.max(1, graces.length));
+    return { graces, each, seconds: graces.length * each };
+  }
+
   sound(step, time, end) {
     const perQuarter = 60 / this.bpm;
-    const graces = step.notes.filter(note => note.isGrace);
-    graces.forEach((note, i) => this.fiddle.play({ midi: note.midi, time: time + i * GRACE, seconds: GRACE, isJoined: i > 0 }));
-    const late = graces.length * GRACE;
+    const { graces, each, seconds: before } = this.gracesOf(step);
+    graces.forEach((note, i) => this.fiddle.play({ midi: note.midi, time: time - before + i * each, seconds: each, isJoined: i > 0 }));
+    const next = this.timeline.steps[this.nextStep + 1];
+    const taken = next && next.at < end ? this.gracesOf(next).seconds : 0;
     step.notes.forEach(note => {
       if (note.isGrace) return;
-      const seconds = Math.min(note.length, end - step.at) * perQuarter - late;
-      if (seconds > 0.02) this.fiddle.play({ midi: note.midi, time: time + late, seconds, isJoined: note.isJoined || late > 0, isShort: note.isShort });
+      const length = Math.min(note.length, end - step.at);
+      const isCut = next && step.at + length > next.at - TINY;
+      const seconds = length * perQuarter - (isCut ? taken : 0);
+      if (seconds > 0.02) this.fiddle.play({ midi: note.midi, time, seconds, isJoined: note.isJoined || before > 0, isShort: note.isShort });
     });
   }
 
@@ -264,7 +331,9 @@ export class TunePlayer {
     this.fiddle.stop();
     this.shown = [];
     this.endsAt = null;
-    this.beginAt(position, this.audio.currentTime + 0.06);
+    // Time for the bow to start, and for any grace notes before the first beat
+    const first = this.timeline.steps.find(step => step.at >= position - TINY);
+    this.beginAt(position, this.audio.currentTime + 0.07 + this.gracesOf(first).seconds);
     this.timer = setInterval(this.handOver, EVERY);
     this.handOver();
   }

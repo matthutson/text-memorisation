@@ -25,6 +25,28 @@ const startOf = (buffer) => {
   return at < data.length ? Math.max(0, at / buffer.sampleRate - 0.003) : 0;
 };
 
+/**
+ * How long after its start a recording can really be heard, in seconds: when it
+ * first gets to half its full loudness. A bow takes anything from a few
+ * thousandths of a second to nearly a tenth, which beside a metronome is late.
+ */
+const speaksAfter = (buffer, start) => {
+  const data = buffer.getChannelData(0);
+  const { sampleRate } = buffer;
+  const loudness = (seconds) => {
+    const middle = Math.round((start + seconds) * sampleRate);
+    const half = Math.round(0.005 * sampleRate);
+    let sum = 0;
+    for (let i = Math.max(0, middle - half); i < middle + half; i++) sum += (data[i] || 0) ** 2;
+    return Math.sqrt(sum);
+  };
+  const settled = [];
+  for (let at = 0.3; at < 1.2; at += 0.01) settled.push(loudness(at));
+  const half = settled.sort((a, b) => a - b)[settled.length >> 1] / 2;
+  for (let at = 0; at < 0.2; at += 0.001) if (loudness(at) >= half) return at;
+  return 0;
+};
+
 /** The echo of a small room, made from fading noise */
 const roomEcho = (audio) => {
   const seconds = 0.9;
@@ -76,13 +98,18 @@ export const loadFiddle = () => {
     if (!response.ok) throw new Error(`The fiddle sound could not be fetched (${response.status})`);
     const packed = await response.arrayBuffer();
     const buffer = await new Promise((resolve, reject) => audio.decodeAudioData(packed, resolve, reject));
-    return { midi: midi + (OUT_OF_TUNE[name] || 0) / 100, buffer, start: startOf(buffer) };
+    const start = startOf(buffer);
+    return { midi: midi + (OUT_OF_TUNE[name] || 0) / 100, buffer, start, speaks: speaksAfter(buffer, start) };
   })).then(samples => new Fiddle(audio, samples, buildRoom(audio))).catch(error => {
     sound = null; // so that it is asked for again next time
     throw error;
   });
   return sound;
 };
+
+// The bow starts this long before the beat at most, so as to be heard on it
+const LEAD = 0.025;
+const COMPRESSOR_DELAY = 0.006; // the click does not go through the compressor
 
 class Fiddle {
   voices = new Set();
@@ -96,23 +123,28 @@ class Fiddle {
   /**
    * One note. `isJoined` is a note slurred from the one before: the bow is
    * already moving, so it starts past the bite of it and runs on smoothly.
+   * `time` is when the note is to be heard, so the sound starts a little before.
    */
   play({ midi, time, seconds, isJoined = false, isShort = false }) {
     const sample = this.samples.reduce((best, item) => (Math.abs(item.midi - midi) < Math.abs(best.midi - midi) ? item : best));
     const source = this.audio.createBufferSource();
     source.buffer = sample.buffer;
-    source.playbackRate.value = 2 ** ((midi - sample.midi) / 12);
+    const rate = 2 ** ((midi - sample.midi) / 12);
+    source.playbackRate.value = rate;
+    const lead = isJoined ? 0.018 : Math.min(LEAD, Math.max(0.008, sample.speaks / rate));
+    const begin = Math.max(this.audio.currentTime, time - lead - COMPRESSOR_DELAY);
+    const end = time - COMPRESSOR_DELAY + seconds;
     const envelope = this.audio.createGain();
     const attack = isJoined ? 0.035 : 0.012;
     const release = isShort ? 0.05 : 0.09;
-    const held = Math.max(attack, isShort ? Math.min(seconds * 0.45, 0.25) : seconds - (isJoined ? 0 : 0.01));
-    envelope.gain.setValueAtTime(0, time);
-    envelope.gain.linearRampToValueAtTime(isJoined ? 0.8 : 0.9, time + attack);
-    envelope.gain.setValueAtTime(isJoined ? 0.8 : 0.9, time + held);
-    envelope.gain.setTargetAtTime(0, time + held, release / 3);
+    const letGo = Math.max(begin + attack, isShort ? begin + lead + Math.min(seconds * 0.45, 0.25) : end - (isJoined ? 0 : 0.01));
+    envelope.gain.setValueAtTime(0, begin);
+    envelope.gain.linearRampToValueAtTime(isJoined ? 0.8 : 0.9, begin + attack);
+    envelope.gain.setValueAtTime(isJoined ? 0.8 : 0.9, letGo);
+    envelope.gain.setTargetAtTime(0, letGo, release / 3);
     source.connect(envelope).connect(this.output);
-    source.start(time, sample.start + (isJoined ? 0.14 : 0));
-    source.stop(time + held + release * 2);
+    source.start(begin, sample.start + (isJoined ? 0.14 : Math.max(0, sample.speaks - lead * rate)));
+    source.stop(letGo + release * 2);
     const voice = { source, envelope };
     this.voices.add(voice);
     source.onended = () => { this.voices.delete(voice); envelope.disconnect(); };
