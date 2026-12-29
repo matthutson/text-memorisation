@@ -5,8 +5,8 @@
 // Everyone has one vote per tune. The version with the most is the definitive
 // one, and is what opens unless a session has picked another.
 
-/** A song that is only a tune: it has sheet music and no words */
-export const isTuneOnly = (song) => !song?.content?.trim() && (song?.scores || []).length > 0;
+/** Something with no words, and no backing track to sing to, is a tune */
+export const isTuneOnly = (song) => !song?.content?.trim() && !(song?.stems || []).length;
 
 export const versionsOf = (scores = [], notes = {}, voter = null) => {
   const versions = scores.map(score => {

@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Dialog } from '@radix-ui/themes';
+import Sheet from './Sheet';
 import { ControlButton } from './Controls';
 import { soundOf, wordFor, WORD_GROUPS } from '../data/words';
 import { audioContext, loadFiddle } from '../utils/fiddle';
@@ -86,9 +87,7 @@ const WordSheet = ({ asked, onClose }) => {
   const only = groups.length === 1 && groups[0].words.length === 1 ? groups[0].words[0] : null;
   return (
     <Dialog.Root open onOpenChange={(open) => { if (!open) close(); }}>
-      <Dialog.Content maxWidth="520px" className="filter-sheet" aria-describedby={undefined} onOpenAutoFocus={event => event.preventDefault()}>
-        <Dialog.Title mb="0" className="filter-title">{only ? only.title : 'What the words mean'}</Dialog.Title>
-        <div className="filter-body">
+      <Sheet title={only ? only.title : 'What the words mean'} maxWidth="520px" onClose={close}>
           {sounds.isBroken && <p className="ses-note">The sound couldn’t be fetched. Check the connection and press it again.</p>}
           {groups.map(group => (
             <div key={group.id} className="word-group">
@@ -96,9 +95,7 @@ const WordSheet = ({ asked, onClose }) => {
               {group.words.map(word => <Word key={word.id} word={word} sounds={sounds} isAlone={!!only} onGo={sounds.stop} />)}
             </div>
           ))}
-        </div>
-        <div className="filter-foot"><ControlButton isOn onClick={close}>Close</ControlButton></div>
-      </Dialog.Content>
+      </Sheet>
     </Dialog.Root>
   );
 };

@@ -343,7 +343,7 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
   );
 
   const folderName = selectedTagId === 'all'
-    ? 'All songs'
+    ? (kind.id === 'tunes' ? 'All tunes' : 'All songs')
     : selectedTagId === 'untagged'
       ? 'Untagged'
       : leafName(tagsById[selectedTagId]?.name) || 'Songs';
@@ -417,6 +417,8 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
         tagIds: draft.tagIds
       });
       id = created.id;
+      // It should be there to see once it's saved
+      if (!kind.includes({ content, stems: [] })) chooseKind('all');
       if (draft.fetchBackingTrack && isYouTubeLink(draft.youtubeUrl)) {
         await requestBackingTrack(created.id, draft.youtubeUrl.trim());
       }
@@ -963,7 +965,7 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
           <Flex align="center" justify="between" mb="4" gap="3" wrap="wrap">
             <Heading size="3" color="gray" weight="medium">
               {selectedTagId === 'all'
-                ? 'All songs'
+                ? (kind.id === 'tunes' ? 'All tunes' : 'All songs')
                 : selectedTagId === 'untagged'
                   ? 'Untagged'
                   : leafName(tagsById[selectedTagId]?.name) || 'Songs'}

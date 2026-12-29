@@ -1,6 +1,7 @@
 import React, { useMemo } from 'react';
 import { Dialog } from '@radix-ui/themes';
 import { ControlButton } from './Controls';
+import Sheet from './Sheet';
 import { Explain } from './Words';
 import { FACETS, NO_FILTERS, passes } from '../data/facets';
 
@@ -48,9 +49,18 @@ export default function FilterSheet({ isOpen, onOpenChange, songs, facetsOf, fil
 
   return (
     <Dialog.Root open={isOpen} onOpenChange={onOpenChange}>
-      <Dialog.Content maxWidth="560px" className="filter-sheet" aria-describedby={undefined} onOpenAutoFocus={event => event.preventDefault()}>
-        <Dialog.Title mb="0" className="filter-title">Filter</Dialog.Title>
-        <div className="filter-body">
+      <Sheet
+        title="Filter"
+        onClose={() => onOpenChange(false)}
+        foot={(
+          <>
+            <ControlButton disabled={!isFiltered} onClick={() => { onChange(NO_FILTERS, 'clear'); onGenre('all'); }}>Clear all</ControlButton>
+            <ControlButton isOn onClick={() => onOpenChange(false)}>
+              {shownCount ? `Show ${shownCount.toLocaleString()}` : 'Nothing matches'}
+            </ControlButton>
+          </>
+        )}
+      >
           {counts && (
             <>
               <section>
@@ -83,14 +93,7 @@ export default function FilterSheet({ isOpen, onOpenChange, songs, facetsOf, fil
               ))}
             </>
           )}
-        </div>
-        <div className="filter-foot">
-          <ControlButton disabled={!isFiltered} onClick={() => { onChange(NO_FILTERS, 'clear'); onGenre('all'); }}>Clear all</ControlButton>
-          <ControlButton isOn onClick={() => onOpenChange(false)}>
-            {shownCount ? `Show ${shownCount.toLocaleString()}` : 'Nothing matches'}
-          </ControlButton>
-        </div>
-      </Dialog.Content>
+      </Sheet>
     </Dialog.Root>
   );
 }

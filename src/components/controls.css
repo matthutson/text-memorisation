@@ -208,8 +208,12 @@
 
 /* Every filter in one sheet: centred on a wide screen, up from the foot of a
    phone, where the thumb is */
-.filter-sheet { display: flex; flex-direction: column; max-height: min(760px, 86vh) !important; padding: 0 !important; overflow: hidden !important; }
-.filter-title { padding: 20px 20px 12px; }
+.filter-sheet { display: flex; flex-direction: column; max-height: min(760px, 86vh) !important; max-height: min(760px, calc(var(--sheet-room, 100dvh) * 0.86)) !important; padding: 0 !important; overflow: hidden !important; }
+.filter-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 12px 8px 20px; }
+.filter-title { min-width: 0; }
+.sheet-close { flex: 0 0 auto; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%; background: var(--gray-a3); color: var(--gray-12); cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.sheet-close:active { background: var(--gray-a5); }
+.sheet-close:focus-visible { outline: 2px solid var(--accent-8); outline-offset: 2px; }
 .filter-body { flex: 1 1 auto; min-height: 0; padding: 0 20px 20px; overflow-y: auto; overscroll-behavior: contain; }
 .filter-heading { margin: 16px 0 8px; font-size: 13px; line-height: 20px; font-weight: 600; color: var(--gray-11); }
 .filter-body section:first-child .filter-heading { margin-top: 0; }
@@ -220,7 +224,7 @@
 .filter-foot .ctl-button.is-on { flex: 2 1 0; }
 @media (max-width: 640px) {
   .rt-BaseDialogScrollPadding:has(> .filter-sheet) { margin: auto 0 0; padding: 0; }
-  .filter-sheet { max-width: none !important; margin: 0 !important; border-radius: 20px 20px 0 0 !important; }
+  .filter-sheet { max-width: none !important; margin: 0 0 var(--sheet-covered, 0px) !important; border-radius: 20px 20px 0 0 !important; }
   .filter-sheet[data-state='open'] { animation: sheet-up 380ms var(--ctl-ease) !important; }
   .filter-sheet[data-state='closed'] { animation: sheet-down 220ms ease-in !important; }
 }
