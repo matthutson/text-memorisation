@@ -136,9 +136,9 @@ function App() {
   // Keep the tab title in sync with the current view
   useEffect(() => {
     if (route.view === 'practice' && currentText?.id === route.songId && currentText.title) {
-      document.title = `${currentText.title} — The Repertoire`;
+      document.title = `${currentText.title} — THE FOLK`;
     } else {
-      document.title = 'The Repertoire';
+      document.title = 'THE FOLK';
     }
   }, [route, currentText]);
 

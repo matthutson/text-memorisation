@@ -72,9 +72,9 @@ export default defineConfig({
         ]
       },
       manifest: {
-        name: 'The Repertoire',
-        short_name: 'Repertoire',
-        description: 'Text memorisation and music practice app',
+        name: 'THE FOLK',
+        short_name: 'THE FOLK',
+        description: 'Songs and tunes to learn, play and share',
         theme_color: '#3b82f6',
         background_color: '#ffffff',
         display: 'standalone',

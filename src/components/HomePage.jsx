@@ -780,7 +780,7 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
           </IconButton>
 
           <Heading size="4" style={{ letterSpacing: '-0.01em', whiteSpace: 'nowrap' }}>
-            The Repertoire
+            THE FOLK
           </Heading>
 
           <Box className="home-row-break" style={{ display: 'none' }} />

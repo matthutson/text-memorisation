@@ -35,7 +35,7 @@ export default function SignIn({ onSignedIn }) {
         <form onSubmit={submit}>
           <Flex direction="column" gap="4">
             <Box>
-              <Heading size="6" weight="medium">The Repertoire</Heading>
+              <Heading size="6" weight="medium">THE FOLK</Heading>
               <Text size="2" color="gray">Sign in to open your songs.</Text>
             </Box>
             <label>
