@@ -8,11 +8,18 @@ import SongPlayer from './SongPlayer';
 import { loadBookmarks, saveBookmarks, sortBookmarks } from '../utils/bookmarks';
 import { boolOr, loadSettings, numberOr, saveSettings } from '../utils/practiceSettings';
 import { hasTiming, positionAt, timeAt, toAnchors, withAnchors } from '../utils/scrollTiming';
+import { vocalAnchors } from '../utils/vocalTiming';
 import { transposeChordText, prefersFlats, formatSteps } from '../utils/chords';
 import { track } from '../utils/usage';
 import usePracticeSession from '../hooks/usePracticeSession';
 import { exportCard } from '../utils/printCard';
 import { downloadScore, scoreXml, transposeMusicXml } from '../utils/transposeXml';
+
+/** 74.3 seconds as 1:14 */
+const formatClock = (seconds) => {
+  const total = Math.max(0, Math.floor(seconds || 0));
+  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
+};
 
 export default function TextMemorisationApp({ initialText = '', textData, onExit, onTextDataUpdate, isDarkMode, onToggleDarkMode }) {
   // How this song was left last time it was practised
@@ -87,7 +94,46 @@ export default function TextMemorisationApp({ initialText = '', textData, onExit
   const [isTeaching, setIsTeaching] = useState(false);
   // A map taught before anchors existed is a list of holds, and turning those
   // into anchors needs to know how long the song is
-  const anchors = useMemo(() => toAnchors(scrollMap, engine?.duration || 0), [scrollMap, engine?.duration]);
+  const taughtAnchors = useMemo(() => toAnchors(scrollMap, engine?.duration || 0), [scrollMap, engine?.duration]);
+  // Untaught, the page is timed by the singing: it waits through the intro and
+  // the instrumental breaks, read from the song's lead vocal when it has one
+  const [vocalTiming, setVocalTiming] = useState(null);
+  useEffect(() => {
+    setVocalTiming(null);
+    if (!engine?.duration) return undefined;
+    // Reading a whole track takes a moment, so not in the way of the first frame
+    const timer = setTimeout(() => {
+      try {
+        setVocalTiming(vocalAnchors(engine));
+      } catch (error) {
+        console.warn('[TextMemorisationApp] Could not read the vocal timing:', error?.message || error);
+      }
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [engine]);
+  // Without a vocal track, one tap says when the words begin, and the page
+  // waits until then
+  const [wordsStart, setWordsStart] = useState(() => numberOr(saved.wordsStart, null, { min: 0 }));
+  const automaticAnchors = useMemo(() => {
+    if (vocalTiming) return vocalTiming;
+    const duration = engine?.duration || 0;
+    if (wordsStart !== null && duration && wordsStart < duration) return [{ time: wordsStart, at: 0 }];
+    return [];
+  }, [vocalTiming, wordsStart, engine?.duration]);
+  // What the page is paced by: a hand's teaching first, then the singing
+  const anchors = hasTiming(taughtAnchors) ? taughtAnchors : automaticAnchors;
+  const pacedBy = hasTiming(taughtAnchors) ? 'taught'
+    : vocalTiming ? 'singing'
+      : hasTiming(automaticAnchors) ? 'start' : 'track';
+  // Whether the song is playing, for the prompt to mark where the words begin
+  const [isSongPlaying, setIsSongPlaying] = useState(false);
+  useEffect(() => {
+    setIsSongPlaying(!!engine?.isPlaying);
+    if (!engine) return undefined;
+    const offPlay = engine.on('play', () => setIsSongPlaying(true));
+    const offPause = engine.on('pause', () => setIsSongPlaying(false));
+    return () => { offPlay(); offPause(); };
+  }, [engine]);
 
   const teachRef = useRef(null); // the finger's hold on the page, while teaching
   const dragRef = useRef(null); // a hand dragging the words along the track
@@ -795,10 +841,11 @@ export default function TextMemorisationApp({ initialText = '', textData, onExit
       columnWidth,
       autoScrollSpeed,
       metronomeBPM,
-      metronomeMeter
+      metronomeMeter,
+      wordsStart
     });
   }, [songId, visibility, anchorWords, transpose, scoreTranspose, isFollowing, autoScrollChoice, screenKind, autoFit,
-      fontSize, columnWidth, autoScrollSpeed, metronomeBPM, metronomeMeter]);
+      fontSize, columnWidth, autoScrollSpeed, metronomeBPM, metronomeMeter, wordsStart]);
 
   const handleStartPractising = () => {
     if (text.trim()) {
@@ -1163,20 +1210,6 @@ export default function TextMemorisationApp({ initialText = '', textData, onExit
     };
 
     const moveWithTheTrack = () => {
-      // A drag that has gone quiet is over, whatever the browser did or did not
-      // tell us. Without this the words could wait forever for a finger that
-      // has already been lifted.
-      // A teaching hand that has gone quiet is a hand still holding: it is the
-      // waiting that is being taught, so that one is left alone.
-      if (dragRef.current && performance.now() - dragRef.current.lastMove > 1500) {
-        const stranded = dragRef.current;
-        dragRef.current = null;
-        // Keep where the hand left the page rather than snapping back to the song
-        if (stranded.moved && scrollContainerRef.current) {
-          lastSeekRef.current = 0;
-          seekToScroll(scrollContainerRef.current.scrollLeft);
-        }
-      }
       const container = scrollContainerRef.current;
       const duration = engine?.duration || 0;
       if (container && duration > 0) {
@@ -1207,8 +1240,9 @@ export default function TextMemorisationApp({ initialText = '', textData, onExit
         // frame that means moving once every few frames: the stutter you see.
         // So the whole pixels are scrolled and the fraction is carried by a
         // transform, which is free and has no such limit.
-        // While a finger is teaching or dragging, the page belongs to it
-        if (!dragRef.current?.moved && !teachRef.current) {
+        // While a finger is teaching, the page belongs to it. A drag is not
+        // an exception: it moves the song, and the page follows the song.
+        if (!teachRef.current) {
           const whole = Math.floor(target);
           if (Math.abs(container.scrollLeft - whole) > 0.5) container.scrollLeft = whole;
           const host = columnHostRef.current;
@@ -1247,33 +1281,22 @@ export default function TextMemorisationApp({ initialText = '', textData, onExit
     engine.seek(timeAt(anchors, position, engine.duration, furthest));
   };
 
-  // A drag only moves the words while the finger is down; the song follows
-  // once, when they come to rest. Seeking the audio and redrawing the player
-  // on every step of a drag is what made the words feel sticky on a phone.
-  const settleDrag = () => {
-    const drag = dragRef.current;
-    dragRef.current = null;
-    if (!drag?.moved || !scrollContainerRef.current) return;
-    lastSeekRef.current = 0;
-    seekToScroll(scrollContainerRef.current.scrollLeft, { furthest: drag.furthest });
-  };
-
+  // Dragging the words is dragging the playhead, read the other way round.
+  // Each move works out which moment belongs where the finger has taken the
+  // page and seeks there; the page itself is drawn from the song's position
+  // by the same frame loop that moves it while the song plays. So the words
+  // move exactly as they do when the playhead is dragged.
   const startDrag = (event) => {
     const container = scrollContainerRef.current;
     if (!canScrub || !container) return;
-    // A finger that lands on gliding words catches them where they are
-    if (dragRef.current?.glide) cancelAnimationFrame(dragRef.current.glide);
-    const now = performance.now();
     dragRef.current = {
       pointerId: event.pointerId,
       fromX: event.clientX,
       fromScroll: container.scrollLeft,
-      // Measured once: asking on every move lays out the whole song each time
-      furthest: container.scrollWidth - container.clientWidth,
+      // The frame loop's measurement, so the drag and the loop agree on the
+      // page's length, and the page is not laid out again to ask
+      furthest: measuredRef.current.furthest || (container.scrollWidth - container.clientWidth),
       moved: false,
-      lastMove: now,
-      lastX: event.clientX,
-      velocity: 0,
       frame: 0
     };
     try {
@@ -1285,79 +1308,35 @@ export default function TextMemorisationApp({ initialText = '', textData, onExit
 
   const continueDrag = (event) => {
     const drag = dragRef.current;
-    const container = scrollContainerRef.current;
-    if (!drag || drag.glide || !container || event.pointerId !== drag.pointerId) return;
-
-    const now = performance.now();
+    if (!drag || event.pointerId !== drag.pointerId) return;
     const travelled = event.clientX - drag.fromX;
     // A finger that has barely moved is still a tap on a line
-    if (!drag.moved && Math.abs(travelled) < 4) {
-      drag.lastMove = now;
-      drag.lastX = event.clientX;
-      return;
-    }
+    if (!drag.moved && Math.abs(travelled) < 4) return;
     drag.moved = true;
-
-    // How fast the finger is going, smoothed, so letting go can carry on at it
-    const elapsed = Math.max(1, now - drag.lastMove);
-    const speed = (drag.lastX - event.clientX) / elapsed;
-    drag.velocity = drag.velocity * 0.6 + speed * 0.4;
-    drag.lastMove = now;
-    drag.lastX = event.clientX;
-
     drag.target = Math.min(drag.furthest, Math.max(0, drag.fromScroll - travelled));
-    // A phone sends more moves than it draws frames; only the latest counts
+    // A phone sends more moves than it draws frames; one seek a frame is enough
     if (!drag.frame) {
       drag.frame = requestAnimationFrame(() => {
         drag.frame = 0;
-        if (dragRef.current === drag && container) container.scrollLeft = drag.target;
+        if (dragRef.current === drag) seekToScroll(drag.target, { furthest: drag.furthest });
       });
     }
   };
 
   const endDrag = (event) => {
     const drag = dragRef.current;
-    if (!drag || drag.glide) return;
+    dragRef.current = null;
+    if (!drag) return;
     try {
       scrollContainerRef.current?.releasePointerCapture?.(drag.pointerId ?? event?.pointerId);
     } catch {
       // Already released, or never captured
     }
-    if (!drag.moved) {
-      dragRef.current = null;
-      return;
-    }
-    swallowClickRef.current = true;
-    const container = scrollContainerRef.current;
     if (drag.frame) cancelAnimationFrame(drag.frame);
-    if (container && drag.target !== undefined) container.scrollLeft = drag.target;
-
-    // A flick carries on and slows, as a phone's own scrolling does. A finger
-    // that stopped before lifting has no speed left to carry.
-    const sinceMove = performance.now() - drag.lastMove;
-    if (!container || sinceMove > 80 || Math.abs(drag.velocity) < 0.2) {
-      settleDrag();
-      return;
-    }
-    let position = container.scrollLeft;
-    let velocity = drag.velocity; // pixels a millisecond
-    let last = performance.now();
-    const glide = (now) => {
-      if (dragRef.current !== drag) return;
-      const elapsed = Math.min(50, now - last);
-      last = now;
-      position = Math.min(drag.furthest, Math.max(0, position + velocity * elapsed));
-      velocity *= Math.pow(0.995, elapsed);
-      container.scrollLeft = position;
-      drag.lastMove = performance.now();
-      const atEdge = position <= 0 || position >= drag.furthest;
-      if (Math.abs(velocity) < 0.02 || atEdge) {
-        settleDrag();
-        return;
-      }
-      drag.glide = requestAnimationFrame(glide);
-    };
-    drag.glide = requestAnimationFrame(glide);
+    if (!drag.moved) return;
+    swallowClickRef.current = true;
+    // Land on exactly where the hand left the page
+    seekToScroll(drag.target, { furthest: drag.furthest });
   };
 
   // A trackpad has no pointer to follow, so the wheel is read directly rather
@@ -1390,13 +1369,10 @@ export default function TextMemorisationApp({ initialText = '', textData, onExit
   useEffect(() => {
     const finish = () => {
       if (teachRef.current) endTeaching();
-      // Words gliding after a flick finish on their own
-      if (!dragRef.current || dragRef.current.glide) return;
-      if (dragRef.current.moved) {
-        swallowClickRef.current = true;
-        settleDrag();
-        return;
-      }
+      const drag = dragRef.current;
+      if (!drag) return;
+      if (drag.frame) cancelAnimationFrame(drag.frame);
+      if (drag.moved) swallowClickRef.current = true;
       dragRef.current = null;
     };
     window.addEventListener('pointerup', finish);
@@ -1492,10 +1468,15 @@ export default function TextMemorisationApp({ initialText = '', textData, onExit
     // A tap that neither waited nor moved has taught nothing
     if (!teaching.moved && now <= teaching.fromTime + 0.05) return;
 
-    setScrollMap(current => withAnchors(toAnchors(current, engine.duration), [
+    // Teaching refines what the page was already doing, the singing's timing
+    // included, rather than starting over from a steady pace
+    setScrollMap(current => {
+      const base = toAnchors(current, engine.duration);
+      return withAnchors(base.length ? base : automaticAnchors, [
       { time: teaching.fromTime, at: teaching.fromAt },
       { time: now, at }
-    ]));
+      ]);
+    });
   };
 
   /** Stop teaching and keep what was taught with the song */
@@ -1867,8 +1848,18 @@ export default function TextMemorisationApp({ initialText = '', textData, onExit
                       <Text size="1" color="gray">
                         {!hasOverflow
                           ? 'The whole song already fits'
-                          : hasTiming(anchors) ? 'Paced by your timing' : 'Paced by the track'}
+                          : {
+                            taught: 'Paced by your timing',
+                            singing: 'Paced by the singing',
+                            start: `Words start at ${formatClock(wordsStart)}`,
+                            track: 'Paced by the track'
+                          }[pacedBy]}
                       </Text>
+                    )}
+                    {isAutoAdvancing && isTrackTimed && pacedBy === 'start' && (
+                      <Button size="1" variant="ghost" color="gray" onClick={() => { setWordsStart(null); track('text.wordsStart', 'clear'); }}>
+                        Reset
+                      </Button>
                     )}
                     {isAutoAdvancing && isBookmarkDriven && (
                       <Text size="1" color="gray">Following the bookmarks</Text>
@@ -1906,7 +1897,7 @@ export default function TextMemorisationApp({ initialText = '', textData, onExit
                         </Button>
                         {isTeaching ? (
                           <Text size="1" color="gray">Play, then hold the words to wait or push them on to catch up</Text>
-                        ) : hasTiming(anchors) && (
+                        ) : hasTiming(taughtAnchors) && (
                           <>
                             {timingIsLocal && (
                               <Text size="1" color="gray">Saved on this device</Text>
@@ -1998,6 +1989,21 @@ export default function TextMemorisationApp({ initialText = '', textData, onExit
                   {/* Text Tab Content */}
                   {currentTab === 'text' && (
                     <>
+                    {/* A song with no vocal track to read: one tap says when the
+                        words begin, and the page waits for it from then on */}
+                    {isAutoAdvancing && isTrackTimed && pacedBy === 'track' && isSongPlaying && !isTeaching && (
+                      <Button
+                        size="2"
+                        radius="full"
+                        onClick={() => {
+                          setWordsStart(Math.max(0, engine.currentTime));
+                          track('text.wordsStart', 'set');
+                        }}
+                        style={{ position: 'absolute', top: 12, left: '50%', transform: 'translateX(-50%)', zIndex: 5, boxShadow: '0 2px 10px rgba(0,0,0,0.18)' }}
+                      >
+                        Words start here
+                      </Button>
+                    )}
                     <style>{`
                       /* One chord over the words it belongs to, wrapping as a unit */
                       .chord-word { display: inline-block; vertical-align: bottom; white-space: pre; }

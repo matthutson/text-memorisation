@@ -25,6 +25,7 @@ const glyphs = {
   nextMark: <><path d="M8 4h7a2 2 0 0 1 2 2v15l-5.5-4L6 21V6" /><path d="M16 12l4-3.5L16 5" /></>,
   back5: <><path d="M11 8l-5 4 5 4z" fill="currentColor" stroke="none" /><path d="M18 8l-5 4 5 4z" fill="currentColor" stroke="none" /></>,
   fwd5: <><path d="M13 8l5 4-5 4z" fill="currentColor" stroke="none" /><path d="M6 8l5 4-5 4z" fill="currentColor" stroke="none" /></>,
+  repeat: <><path d="M17 2l3 3-3 3" /><path d="M20 5H8a4 4 0 0 0-4 4v1" /><path d="M7 22l-3-3 3-3" /><path d="M4 19h12a4 4 0 0 0 4-4v-1" /></>,
   loop: <><path d="M4 9h13a3 3 0 0 1 0 6h-2" /><path d="M7 5L4 9l3 4" /><path d="M20 15H7a3 3 0 0 1 0-6h2" /><path d="M17 19l3-4-3-4" /></>,
   cross: <path d="M6 6l12 12M18 6L6 18" />,
   arrowLeft: <path d="M15 5l-7 7 7 7" />,
@@ -96,6 +97,10 @@ export default function SongPlayer({
   const [isLoopOn, setIsLoopOn] = useState(() => boolOr(saved.isLoopOn, false));
   // Keep the loop a whole number of beats long, so the pulse carries over the wrap
   const [isSnapOn, setIsSnapOn] = useState(() => boolOr(saved.isSnapOn, false));
+  // Play the whole song again from the top each time it finishes
+  const [isRepeatOn, setIsRepeatOn] = useState(() => boolOr(saved.isRepeatOn, false));
+  const repeatRef = useRef(isRepeatOn);
+  repeatRef.current = isRepeatOn;
   const [speed, setSpeed] = useState(() => numberOr(saved.speed, 1, { min: 0.25, max: 2 }));
   const [pitch, setPitch] = useState(() => numberOr(saved.pitch, 0, { min: -12, max: 12 }));
   const [zoom, setZoom] = useState(() => numberOr(saved.zoom, 1, { min: 1, max: 32 }));
@@ -151,6 +156,12 @@ export default function SongPlayer({
     const offPlay = engine.on('play', () => setIsPlaying(true));
     const offPause = engine.on('pause', () => setIsPlaying(false));
     // A seek from elsewhere still moves the readout and the playhead
+    // An A-B loop never reaches the end, so this only ever repeats the song
+    const offEnd = engine.on('end', () => {
+      if (!repeatRef.current) return;
+      engine.seek(0);
+      engine.play();
+    });
     const offSeek = engine.on('seek', (at) => {
       timeRef.current = at;
       setDisplayTime(at);
@@ -163,6 +174,7 @@ export default function SongPlayer({
       offPlay();
       offPause();
       offSeek();
+      offEnd();
       engine.destroy();
       engineRef.current = null;
       if (onEngineReady) onEngineReady(null);
@@ -230,8 +242,8 @@ export default function SongPlayer({
 
   // Keep the song's settings for next time
   useEffect(() => {
-    saveSettings(songId, { speed, pitch, zoom, loopA, loopB, isLoopOn, isSnapOn });
-  }, [songId, speed, pitch, zoom, loopA, loopB, isLoopOn, isSnapOn]);
+    saveSettings(songId, { speed, pitch, zoom, loopA, loopB, isLoopOn, isSnapOn, isRepeatOn });
+  }, [songId, speed, pitch, zoom, loopA, loopB, isLoopOn, isSnapOn, isRepeatOn]);
 
   // ---- Which lyric line is playing ---------------------------------------
   useEffect(() => {
@@ -606,7 +618,7 @@ export default function SongPlayer({
         <span ref={elapsedLabelRef} style={{ fontSize: 13, fontWeight: 600, fontVariantNumeric: 'tabular-nums', color: colors.dim, minWidth: 56 }}>
           {formatTime(displayTime)}
         </span>
-        <div style={{ ...groupStyle, gap: 6, margin: '0 auto' }}>
+        <div className="player-buttons" style={{ ...groupStyle, gap: 6, margin: '0 auto' }}>
           {showMarks && (
             <button style={button(false, { height: 38 })} onClick={() => goToBookmark(previousBookmark(bookmarks, timeRef.current) || bookmarks[0])} title="Previous bookmark">
               <Glyph name="prevMark" size={18} />
@@ -631,6 +643,15 @@ export default function SongPlayer({
               <Glyph name="nextMark" size={18} />
             </button>
           )}
+          <button
+            style={button(isRepeatOn, { height: 38 })}
+            onClick={() => { setIsRepeatOn(!isRepeatOn); track('transport.repeat', isRepeatOn ? 'off' : 'on'); }}
+            title={isRepeatOn ? 'Stop repeating the song' : 'Play the song again each time it ends'}
+            aria-label="Repeat the song"
+            aria-pressed={isRepeatOn}
+          >
+            <Glyph name="repeat" size={18} />
+          </button>
         </div>
         <span ref={remainingLabelRef} style={{ fontSize: 13, fontVariantNumeric: 'tabular-nums', color: colors.dim, minWidth: 56, textAlign: 'right' }}>
           {formatTime(duration ? duration - displayTime : 0, { signed: true })}
@@ -755,7 +776,8 @@ export default function SongPlayer({
           .player-sections { gap: 9px !important; padding: 2px 8px 6px !important; }
           .player-sections button { height: 28px !important; min-width: 30px !important; padding: 0 6px !important; }
           .player-transport button { height: 32px !important; }
-          .player-transport button[data-play] { height: 38px !important; min-width: 62px !important; }
+          .player-transport button[data-play] { height: 38px !important; min-width: 54px !important; }
+          .player-buttons { gap: 2px !important; }
           .player-transport > span { min-width: 0 !important; font-size: 11px !important; }
           .player-transport button:not([data-play]) { min-width: 30px !important; padding: 0 5px !important; }
         }

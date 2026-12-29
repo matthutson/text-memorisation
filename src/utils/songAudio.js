@@ -348,6 +348,10 @@ export default class SongAudio {
       });
     }
     this.pausedAt = target;
+    // The smoothed clock starts again from here. Left alone it will not step
+    // back by less than a third of a second, so a hand dragging the words
+    // slowly backwards while the song plays would find them stuck.
+    this.clock = { estimate: target, wall: performance.now() };
     // Anything else showing the position needs to hear about a seek it did not
     // make itself, such as a hand dragging the words along
     this.emit('seek', target);
