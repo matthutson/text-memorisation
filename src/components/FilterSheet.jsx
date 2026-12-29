@@ -1,7 +1,11 @@
 import React, { useMemo } from 'react';
 import { Dialog } from '@radix-ui/themes';
 import { ControlButton } from './Controls';
+import { Explain } from './Words';
 import { FACETS, NO_FILTERS, passes } from '../data/facets';
+
+// The word for the heading itself, for those whose choices need no explaining
+const ABOUT = { tonic: ['Key'], level: ['Common'], mode: ['Mode'] };
 
 /**
  * Every way of narrowing the songs, in one place. Each choice says how many
@@ -61,7 +65,14 @@ export default function FilterSheet({ isOpen, onOpenChange, songs, facetsOf, fil
               </section>
               {FACETS.filter(facet => counts.here[facet.id].size > 0).map(facet => (
                 <section key={facet.id}>
-                  <h3 className="filter-heading">{facet.label}</h3>
+                  <div className="filter-heading-row">
+                    <h3 className="filter-heading">{facet.label}</h3>
+                    {['type', 'level', 'tonic', 'mode'].includes(facet.id) && (
+                      <Explain word={[...(ABOUT[facet.id] || []), ...facet.options.map(option => option.id).filter(id => counts.here[facet.id].has(id))]}>
+                        {facet.id === 'type' || facet.id === 'mode' ? 'Hear them' : 'What’s this?'}
+                      </Explain>
+                    )}
+                  </div>
                   <div className="filter-chips" role="group" aria-label={facet.label}>
                     {facet.options.filter(option => counts.here[facet.id].has(option.id) || filters[facet.id].includes(option.id)).map(option => chip({
                       key: option.id, label: option.label, count: counts[facet.id][option.id],

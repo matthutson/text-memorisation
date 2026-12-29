@@ -52,6 +52,7 @@ import { FACETS, NO_FILTERS, passes, facetReader } from '../data/facets';
 import { isTuneOnly } from '../utils/tuneVersions';
 import { useTuneNotes } from '../hooks/useTuneNotes';
 import { ControlButton, Segments, Tap } from './Controls';
+import { useWords } from '../hooks/useWords';
 import './sessions.css';
 
 // Renamed when Recently opened became the default, so it is everyone's start
@@ -136,6 +137,7 @@ const icons = {
       <line x1="3" y1="6" x2="21" y2="6" /><line x1="3" y1="12" x2="21" y2="12" /><line x1="3" y1="18" x2="21" y2="18" />
     </>
   ),
+  book: <path d="M12 6c-2-1.5-5-2-8-2v14c3 0 6 .5 8 2 2-1.5 5-2 8-2V4c-3 0-6 .5-8 2zM12 6v14" />,
   // The practice tally: bars of different heights, read at a glance
   chart: (
     <>
@@ -228,6 +230,7 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
     .filter(option => filters[facet.id].includes(option.id))
     .map(option => ({ ...option, facetId: facet.id })));
   const dropFilter = ({ facetId, id }) => setFilters(now => ({ ...now, [facetId]: now[facetId].filter(item => item !== id) }));
+  const explain = useWords();
   const tuneNotes = useTuneNotes();
   const [kindId, setKindId] = useState(() => localStorage.getItem('homeKind') || 'all');
   const kind = KINDS.find(item => item.id === kindId) || KINDS[0];
@@ -791,8 +794,12 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
           {Object.values(tally).reduce((sum, entry) => sum + (entry?.count || 0), 0)}
         </Text>
       </Flex>
+      <button type="button" className="home-side-row" onClick={() => { setIsSidebarOpen(false); explain('all'); }}>
+        <Icon name="book" size={15} />
+        What the words mean
+      </button>
       {/* A phone bar keeps to what a song needs, so the theme lives here */}
-      <button type="button" className="home-theme-row" onClick={() => { onToggleDarkMode(); track('theme.toggle', 'sidebar'); }}>
+      <button type="button" className="home-side-row home-theme-row" onClick={() => { onToggleDarkMode(); track('theme.toggle', 'sidebar'); }}>
         <Icon name={isDarkMode ? 'sun' : 'moon'} size={15} />
         {isDarkMode ? 'Light mode' : 'Dark mode'}
       </button>
@@ -1293,8 +1300,9 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
         .home-card .home-song-menu { margin-top: -4px !important; }
         .home-card-foot { padding-right: 12px; }
         .home-card-tags { flex: 1; min-width: 0; overflow: hidden; }
-        .home-theme-row {
-          display: none;
+        .home-theme-row { display: none; }
+        .home-side-row {
+          display: flex;
           align-items: center;
           gap: 8px;
           height: 44px;
@@ -1367,7 +1375,7 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
           /* The bar has room for the view switch or the tally, not both; the
              tally is in the drawer, which is a tap away either way. */
           .home-tally-button, .home-theme-button { display: none !important; }
-          .home-theme-row { display: flex !important; }
+          .home-theme-row { display: flex; }
           /* The lines of the icon, not its empty edge, meet the margin */
           .home-menu-button { margin-left: -12px !important; }
           .home-sidebar .rt-Flex .rt-Flex { min-height: 44px; }

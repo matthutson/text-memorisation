@@ -8,6 +8,7 @@ import SessionPage from './components/SessionPage';
 import { getText, getCachedTags } from './utils/storage';
 import { isSignedIn, onAuthChange } from './utils/db';
 import { markOpened } from './utils/recentlyOpened';
+import { WordsProvider } from './components/Words';
 import './components/controls.css';
 import './components/sessions.css';
 
@@ -268,6 +269,7 @@ function App() {
   return (
     <Theme appearance={isDarkMode ? 'dark' : 'light'} accentColor="blue" radius="medium" scaling="100%">
     <ErrorBoundary>
+    <WordsProvider>
       {isGuest && <GuestBar onLeave={() => viewAsGuest(false)} />}
       {route.view === 'session' ? (
         <SessionPage
@@ -309,6 +311,7 @@ function App() {
           onToggleDarkMode={toggleDarkMode}
         />
       )}
+    </WordsProvider>
     </ErrorBoundary>
     </Theme>
   );

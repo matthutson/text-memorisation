@@ -94,3 +94,21 @@
 .version-info .ctl-button { flex: 0 0 auto; padding: 0 14px; background: #f0f0f3; color: #1c2024; }
 .version-info .ctl-button.is-on { background: var(--accent-9); color: #fff; }
 .ses-from { display: block; font-size: 13px; line-height: 18px; color: var(--gray-11); }
+
+/* A word that can be asked about: dotted underneath, and easy to hit without
+   pushing the lines around it apart */
+.explain { display: inline-flex; align-items: center; min-height: 44px; margin: -10px 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; text-decoration: underline dotted; text-decoration-thickness: 1px; text-underline-offset: 4px; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.explain:focus-visible { outline: 2px solid var(--accent-8); outline-offset: 2px; border-radius: 4px; }
+.explain:active { opacity: 0.6; }
+.word + .word { margin-top: 24px; padding-top: 24px; border-top: 1px solid var(--gray-a4); }
+.word h3 { margin: 0 0 4px; font-size: 16px; line-height: 24px; font-weight: 700; }
+.word-more { margin-top: 8px; color: var(--gray-11); }
+.word-group + .word-group { margin-top: 40px; }
+.word-group h2 { margin: 0 0 16px; font-size: 13px; line-height: 20px; font-weight: 600; color: var(--gray-11); }
+.word-hear { display: flex; align-items: center; gap: 12px; margin-top: 12px; font-size: 14px; line-height: 20px; color: var(--gray-11); }
+.word-hear .ctl-button { flex: 0 0 auto; padding: 0 16px 0 12px; }
+.word-hear a { display: flex; align-items: center; min-height: 44px; color: var(--accent-11); }
+.word-source { display: block; margin-top: 4px; padding: 8px 0; font-size: 13px; line-height: 20px; color: var(--accent-11); overflow-wrap: anywhere; }
+.filter-heading-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.filter-heading-row .explain { font-size: 13px; color: var(--gray-11); }
+.ses-words { display: flex; flex-wrap: wrap; column-gap: 16px; row-gap: 12px; margin-top: 16px; }

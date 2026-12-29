@@ -1,6 +1,6 @@
 import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
 import { Flex, Button, IconButton, Slider as RadixSlider, Text, Tooltip } from '@radix-ui/themes';
-import { addScore, isMissingColumn, removeScore, updateText, saveSongFacts } from '../utils/storage';
+import { addScore, getCachedTags, isMissingColumn, removeScore, updateText, saveSongFacts } from '../utils/storage';
 import StemPlayerWrapper from './StemPlayerWrapper';
 import SongPlayer from './SongPlayer';
 import { ControlButton, ControlRow, Field, Segments, SettingsPanel, Stepper } from './Controls';
@@ -15,6 +15,8 @@ import usePracticeSession from '../hooks/usePracticeSession';
 import { exportCard } from '../utils/printCard';
 import { downloadScore } from '../utils/transposeXml';
 import { useScore } from '../hooks/useScore';
+import { useTuneNotes } from '../hooks/useTuneNotes';
+import { aboutTune } from '../data/facets';
 import { ScorePage, ScoreSettings, ScoreTransport } from './ScoreView';
 
 /** 74.3 seconds as 1:14 */
@@ -167,6 +169,8 @@ export default function TextMemorisationApp({ initialText = '', isGuest = false,
   const voter = isGuest ? 'guest' : 'admin';
   const versions = useMemo(() => versionsOf(scores, versionNotes, voter), [scores, versionNotes, voter]);
   const activeScore = versionToOpen(versions, activeScoreId || openVersionId);
+  const tuneNotes = useTuneNotes();
+  const about = useMemo(() => (textData ? aboutTune({ ...textData, tuneVersions: versionNotes }, activeScore, getCachedTags() || [], tuneNotes) : []), [textData, versionNotes, activeScore, tuneNotes]);
   const activeScoreKey = activeScore ? `${activeScore.id}:${activeScore.url || activeScore.xml?.length}` : '';
   const scrollContainerRef = useRef(null);
   const headerRef = useRef(null);
@@ -1790,6 +1794,7 @@ export default function TextMemorisationApp({ initialText = '', isGuest = false,
                       onPress={scoreView.goToPoint}
                       title={textData?.title}
                       artist={textData?.artist}
+                      about={about}
                       scores={versions}
                       isGuest={isGuest}
                       onOrigins={() => setIsOriginsOpen(true)}

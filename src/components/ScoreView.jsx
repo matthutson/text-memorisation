@@ -4,6 +4,7 @@ import { ControlButton, ControlRow, Field, Stepper, Tap } from './Controls';
 import { MAX_TEMPO, MAX_ZOOM, MIN_TEMPO, MIN_ZOOM } from '../hooks/useScore';
 import { formatSteps } from '../utils/chords';
 import { track } from '../utils/usage';
+import { Explain } from './Words';
 import './sessions.css';
 
 const FilePicker = ({ label, onChange, disabled }) => (
@@ -279,7 +280,7 @@ const LoopHandles = ({ bars, loop, barAt, onChange, scrollerRef }) => {
 };
 
 /** The page of music, as wide as the screen allows */
-export const ScorePage = ({ view, scrollerRef, sheetRef, error, onPress, title, artist, scores, activeScore, onChoose, isSaving, onAdd, isGuest = false, onOrigins, onVote, onDescribe }) => {
+export const ScorePage = ({ view, scrollerRef, sheetRef, error, onPress, title, artist, about = [], scores, activeScore, onChoose, isSaving, onAdd, isGuest = false, onOrigins, onVote, onDescribe }) => {
   const info = activeScore && (
     <VersionInfo key={activeScore.id} version={activeScore} canVote={scores.length > 1} isGuest={isGuest} onVote={onVote} onDescribe={onDescribe} />
   );
@@ -300,6 +301,8 @@ export const ScorePage = ({ view, scrollerRef, sheetRef, error, onPress, title, 
       }
       .score-paper { max-width: 1200px; margin: 0 auto; padding: 16px 8px 40vh; }
       .score-title { margin: 0 8px; font-size: 17px; line-height: 24px; font-weight: 600; }
+      .score-about { display: flex; flex-wrap: wrap; gap: 0 16px; margin: 4px 8px 0; font-size: 14px; line-height: 20px; color: #60646c; }
+      .score-about > .explain { margin: 0; }
       .score-artist { margin: 0 8px; font-size: 14px; line-height: 20px; color: #60646c; }
       /* Its own layer, so the playhead sits behind the notes but over the paper */
       .score-stage { position: relative; isolation: isolate; margin-top: 8px; }
@@ -343,6 +346,11 @@ export const ScorePage = ({ view, scrollerRef, sheetRef, error, onPress, title, 
           <div>
             {title && <h1 className="score-title">{title}</h1>}
             {artist && <p className="score-artist">{artist}</p>}
+            {about.length > 0 && (
+              <p className="score-about">
+                {about.map(({ word, label }) => <Explain key={label} word={word} onAsk={view.pause}>{label}</Explain>)}
+              </p>
+            )}
           </div>
           {isPlain && info}
           <ControlButton onClick={onOrigins}>Origins</ControlButton>

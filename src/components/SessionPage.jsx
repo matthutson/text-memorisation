@@ -5,6 +5,7 @@ import { PageBar } from './SessionsPage';
 import SessionForm from './SessionForm';
 import SongPicker from './SongPicker';
 import { CommonnessLabel } from './Commonness';
+import { Explain } from './Words';
 import { BASICS, CHOICES, HOUSE_RULES, NOTES } from '../data/sessionChoices';
 import { deleteSession, getCachedSessions, getCachedTexts, getSessions, getTexts, saveSession } from '../utils/storage';
 import { versionsOf, versionToOpen } from '../utils/tuneVersions';
@@ -209,6 +210,9 @@ export default function SessionPage({ sessionId, isNew, isGuest, onBack, onOpenS
         {tab === 'about' ? (
           <>
             {facts.length > 0 && factList(facts)}
+            <p className="ses-muted ses-words">
+              New to any of this? <Explain word="Session">Session</Explain> <Explain word="Set">Set</Explain> <Explain word="Changes">The changes</Explain> <Explain word="By ear">By ear</Explain> <Explain word="Bodhrán">Bodhrán</Explain>
+            </p>
             <Points title="Do" items={details.dos} mark="do" />
             <Points title="Don’t" items={details.donts} mark="dont" />
             <Written title="New to sessions?" text={details.beginners} />

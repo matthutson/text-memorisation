@@ -94,3 +94,18 @@ export const passes = (facets, filters, except = null) => FACETS.every(({ id, ne
   if (id === except || !wanted.length) return true;
   return needsAll ? wanted.every(item => facets[id].includes(item)) : wanted.some(item => facets[id].includes(item));
 });
+
+const SINGULAR = { Reels: 'Reel', Jigs: 'Jig', 'Slip jigs': 'Slip jig', Hornpipes: 'Hornpipe', Polkas: 'Polka', Slides: 'Slide', Strathspeys: 'Strathspey', Waltzes: 'Waltz', Marches: 'March', Airs: 'Air' };
+/** What a tune is, in a few words that can each be asked about: { word, label } */
+export const aboutTune = (song, version, tags, notes) => {
+  const tagsById = Object.fromEntries(tags.map(tag => [tag.id, tag]));
+  const facets = facetReader(tagsById, notes)(song);
+  const kind = facets.type.find(type => type !== 'Other tunes');
+  const key = readKey(version?.key);
+  const level = commonnessOf(song);
+  return [
+    kind && { word: kind, label: SINGULAR[kind] || kind },
+    key && { word: key.mode === 'Major' ? 'Key' : ['Key', key.mode], label: key.mode === 'Major' ? `In ${key.tonic}` : `In ${key.tonic} ${key.mode}` },
+    level && { word: 'Common', label: level.label }
+  ].filter(Boolean);
+};
