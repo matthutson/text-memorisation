@@ -24,7 +24,7 @@ const Points = ({ title, items, mark }) => (items?.length ? (
   </Part>
 ) : null);
 
-export default function SessionPage({ sessionId, isNew, isGuest, onBack, onOpenSong, onViewAsGuest }) {
+export default function SessionPage({ sessionId, isNew, isGuest, onBack, onOpenSong, onPlaySet, onViewAsGuest }) {
   const [session, setSession] = useState(() => getCachedSessions().find(item => item.id === sessionId) || null);
   const [songs, setSongs] = useState(() => getCachedTexts() || []);
   const [isLoaded, setIsLoaded] = useState(false);
@@ -229,6 +229,9 @@ export default function SessionPage({ sessionId, isNew, isGuest, onBack, onOpenS
               <section key={set.id} className="ses-set">
                 <div className="ses-set-head">
                   <h3>{set.name}</h3>
+                  {set.items.some(item => songsById[item.songId]?.scores?.length) && (
+                    <ControlButton className="ctl-plain" onClick={() => onPlaySet(set.id)} aria-label={`Play ${set.name}`} style={{ flex: '0 0 auto' }}>Play</ControlButton>
+                  )}
                   {!isGuest && (
                     <>
                       <ControlButton className="ctl-plain" onClick={() => setPickingFor(set.id)} style={{ flex: '0 0 auto' }}>Add tunes or songs</ControlButton>

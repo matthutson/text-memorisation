@@ -155,7 +155,7 @@
 .score-tools .ctl-button.is-main { background: var(--accent-9); color: #fff; }
 .score-tools .ctl-button:disabled { opacity: 0.5; }
 .score-stage.is-covered > * { visibility: hidden; }
-.score-stage.is-covered::after { content: 'Covered. You know more of it than you think.'; position: absolute; inset: 0; display: grid; place-items: start center; padding: 48px 24px; border-radius: 12px; background: var(--paper-button); color: var(--ink-soft); font-size: 16px; text-align: center; visibility: visible; }
+.score-stage.is-covered::after { content: attr(data-cover); position: absolute; inset: 0; display: grid; place-items: start center; padding: 48px 24px; border-radius: 12px; background: var(--paper-button); color: var(--ink-soft); font-size: 16px; text-align: center; visibility: visible; }
 
 /* Two versions together: one over the other on a phone, side by side with room */
 .filter-sheet.is-tall { height: 900px; max-height: 92vh !important; max-height: calc(var(--sheet-room, 100dvh) * 0.94) !important; }
@@ -174,8 +174,8 @@
 /* The page the music is on: black on white, or light on dark to match the rest.
    The notes come drawn in black, so they are given the ink's colour here, which
    changes at once and needs nothing drawn again */
-.score-scroller, .compare-page { --paper: #fff; --ink: #1c2024; --ink-soft: #60646c; --notes: #000; --paper-button: #f0f0f3; --loop: #0d74ce; --loop-shade: #0090ff1f; }
-.dark .score-scroller, .dark .compare-page { --paper: #111113; --ink: #edeef0; --ink-soft: #b0b4ba; --notes: #e4e5e9; --paper-button: #212225; --loop: #3b9eff; --loop-shade: #0090ff40; }
+.score-scroller, .compare-page, .set-page { --paper: #fff; --ink: #1c2024; --ink-soft: #60646c; --notes: #000; --paper-button: #f0f0f3; --loop: #0d74ce; --loop-shade: #0090ff1f; }
+.dark .score-scroller, .dark .compare-page, .dark .set-page { --paper: #111113; --ink: #edeef0; --ink-soft: #b0b4ba; --notes: #e4e5e9; --paper-button: #212225; --loop: #3b9eff; --loop-shade: #0090ff40; }
 :is(.score-sheet, .compare-page) svg [fill='#000000'] { fill: var(--notes); }
 :is(.score-sheet, .compare-page) svg [stroke='#000000'] { stroke: var(--notes); }
 
@@ -203,3 +203,28 @@
 .project-list strong { display: block; font-size: 16px; line-height: 24px; font-weight: 500; }
 .project-list span { display: block; font-size: 14px; line-height: 20px; color: var(--gray-11); }
 .project-list em { flex: 0 0 auto; font-size: 13px; line-height: 24px; font-style: normal; color: var(--accent-11); }
+
+/* By ear, whose turn it is is the only thing on the page, so it's said large */
+.score-stage.is-ear.is-covered::after { place-items: center; min-height: 200px; font-size: 28px; line-height: 36px; font-weight: 700; color: var(--ink); transition: background-color 160ms ease-out; }
+.score-stage.is-ear[data-turn]::after { background: var(--accent-9); color: #fff; }
+
+/* A set: each tune under the last, with the change between them */
+.set-page { display: flex; flex-direction: column; background: var(--paper); }
+.set-page .ses-main { flex: 1; width: 100%; max-width: 1000px; box-sizing: border-box; }
+.set-about { margin: 4px 0 0; font-size: 14px; line-height: 20px; color: var(--ink-soft); }
+.set-about a { display: inline-block; padding: 12px 0; color: var(--accent-11); }
+.set-tune { margin-top: 24px; }
+.set-tune-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.set-tune-head button { min-height: 44px; padding: 0; border: 0; background: none; color: inherit; font: inherit; font-size: 17px; font-weight: 600; text-align: left; cursor: pointer; }
+.set-tune-head span { flex: none; font-size: 14px; color: var(--ink-soft); }
+.set-tune.is-now .set-tune-head button { color: var(--accent-11); }
+.set-tune .score-sheet { margin: 0 -8px; min-height: 120px; cursor: pointer; }
+.set-change { display: flex; justify-content: center; margin-top: 16px; }
+.set-change .ctl-button { flex: 0 1 auto; padding: 0 20px; }
+.set-page > .player { position: sticky; bottom: 0; z-index: 20; padding-bottom: calc(8px + env(safe-area-inset-bottom, 0px)); }
+.set-rounds { font: inherit; font-size: 17px; font-weight: 600; }
+.set-edit { margin: 16px 0 0; padding: 0; list-style: none; }
+.set-edit li { display: flex; align-items: center; gap: 4px; min-height: 56px; border-bottom: 1px solid var(--gray-a4); }
+.set-edit li > div { flex: 1; min-width: 0; font-size: 16px; line-height: 22px; font-weight: 500; }
+.set-edit small { display: block; font-size: 13px; line-height: 18px; font-weight: 400; color: var(--gray-11); }
+.sets-heading { margin: 32px 0 4px; font-size: 16px; line-height: 24px; font-weight: 700; }

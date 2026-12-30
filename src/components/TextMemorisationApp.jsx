@@ -878,9 +878,9 @@ export default function TextMemorisationApp({ initialText = '', isGuest = false,
       alert('That couldn’t be saved. Check the connection and try again.');
     }
   };
-  const startLesson = () => {
+  const startLesson = (course) => {
     playlist?.stop();
-    lesson.start();
+    lesson.start(course);
     if (!isGuest && status !== 'learning' && status !== 'learned') saveStatus(textData, 'learning');
   };
 

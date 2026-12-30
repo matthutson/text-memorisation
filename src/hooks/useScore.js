@@ -26,6 +26,9 @@ const NATURAL_ZOOM = { phone: 0.5, compare: 0.5, desktop: 0.9 };
 // The layout is measured in units of ten pixels at a zoom of 1
 const UNIT_PX = 10;
 
+/** The size music opens at on this kind of screen: what was last chosen, or what suits it */
+export const naturalZoomFor = (screenKind) => clampZoom(Number(localStorage.getItem(`scoreZoom.${screenKind}`)) || NATURAL_ZOOM[screenKind]);
+
 const clampZoom = (zoom) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, zoom));
 
 /** Every bar as a box, in pixels from the corner of the sheet */
@@ -56,6 +59,23 @@ const nearestMeasure = (osmd, x, y) => {
     if (!best || distance < best.distance) best = { ...box, distance };
   }
   return best;
+};
+
+/** Where in the music a press on the page landed, in quarter notes from its start */
+export const sourceAt = (osmd, sheet, event) => {
+  const box = sheet.getBoundingClientRect();
+  const x = event.clientX - box.left;
+  const measure = nearestMeasure(osmd, x, event.clientY - box.top);
+  if (!measure) return null;
+  const px = UNIT_PX * osmd.Zoom;
+  let nearest = null;
+  measure.staves.forEach(staff => (staff.staffEntries || []).forEach(entry => {
+    const distance = Math.abs(entry.PositionAndShape.AbsolutePosition.x * px - x);
+    if (!nearest || distance < nearest.distance) {
+      nearest = { distance, time: staff.parentSourceMeasure.AbsoluteTimestamp.RealValue + entry.relInMeasureTimestamp.RealValue };
+    }
+  }));
+  return nearest && nearest.time * 4;
 };
 
 export function useScore({ score, scoreKey, isShown, transpose, screenKind, onPlay, onEnd, rounds = 1 }) {
@@ -92,6 +112,10 @@ export function useScore({ score, scoreKey, isShown, transpose, screenKind, onPl
   const [bars, setBars] = useState([]);
   const [phrases, setPhrases] = useState([]); // the tune cut into bits short enough to learn
   const [isStretching, setIsStretching] = useState(false);
+  // Leaving a gap after each time round, as long as what was played, to play it back in
+  const [hasGap, setHasGapState] = useState(false);
+  const hasGapRef = useRef(false);
+  const [isYourTurn, setIsYourTurn] = useState(false);
   const lastBar = bars.length ? bars[bars.length - 1].index : 0;
   const range = chosen?.scoreKey === scoreKey && chosen.to <= lastBar ? chosen : null;
   const loop = isRepeatOn && bars.length ? { from: range?.from ?? 0, to: range?.to ?? lastBar } : null;
@@ -186,6 +210,7 @@ export function useScore({ score, scoreKey, isShown, transpose, screenKind, onPl
           fiddle,
           timeline: layOut(osmd),
           bpm,
+          onTurn: (isTheirs) => { if (!isStale) setIsYourTurn(isTheirs); },
           onStep: (step) => { if (!isStale) { pointAt(player, step); keepCursorInView(); } },
           goesAgain: () => (roundRef.current < roundsRef.current ? Boolean(++roundRef.current) : false),
           onEnd: () => {
@@ -197,6 +222,7 @@ export function useScore({ score, scoreKey, isShown, transpose, screenKind, onPl
           }
         });
         player.hasClick = hasClickRef.current;
+        player.hasGap = hasGapRef.current;
         player.setLoop(loopRef.current);
         beatRef.current = player.timeline.beats[0]?.length || 1;
         setWrittenTempo(Math.round(bpm / beatRef.current));
@@ -420,6 +446,12 @@ export function useScore({ score, scoreKey, isShown, transpose, screenKind, onPl
     if (playerRef.current) playerRef.current.hasClick = next;
   };
 
+  const setHasGap = (next) => {
+    hasGapRef.current = next;
+    setHasGapState(next);
+    if (playerRef.current) playerRef.current.hasGap = next;
+  };
+
   /** The bar under a point on the screen, for a handle being dragged */
   const barAt = (clientX, clientY) => {
     const sheet = sheetRef.current;
@@ -448,21 +480,9 @@ export function useScore({ score, scoreKey, isShown, transpose, screenKind, onPl
     const player = playerRef.current;
     const osmd = osmdRef.current;
     if (!player || !osmd) return;
-    const box = sheetRef.current.getBoundingClientRect();
-    const x = event.clientX - box.left;
-    const measure = nearestMeasure(osmd, x, event.clientY - box.top);
-    if (!measure) return;
-
-    const px = UNIT_PX * osmd.Zoom;
-    let nearest = null;
-    measure.staves.forEach(staff => (staff.staffEntries || []).forEach(entry => {
-      const distance = Math.abs(entry.PositionAndShape.AbsolutePosition.x * px - x);
-      if (!nearest || distance < nearest.distance) {
-        nearest = { distance, time: staff.parentSourceMeasure.AbsoluteTimestamp.RealValue + entry.relInMeasureTimestamp.RealValue };
-      }
-    }));
-    if (!nearest) return;
-    const step = player.stepAt(nearest.time * 4);
+    const source = sourceAt(osmd, sheetRef.current, event);
+    if (source === null) return;
+    const step = player.stepAt(source);
     if (step < 0) return;
     player.goTo(step);
     pointAt(player, step);
@@ -471,7 +491,7 @@ export function useScore({ score, scoreKey, isShown, transpose, screenKind, onPl
   return {
     scrollerRef, sheetRef, error, isReady, isPlaying,
     play, pause, toStart, goToPoint,
-    tempo, writtenTempo, setTempo,
+    tempo, writtenTempo, setTempo, hasGap, setHasGap, isYourTurn,
     isRepeatOn, setIsRepeatOn, hasClick, toggleClick,
     bars, phrases, isStretching, loop, isLoopNarrowed: Boolean(loop && range), setLoopRange, barAt, hasTab, isTabShown, toggleTab,
     zoom, naturalZoom, slideZoom, commitZoom: letGo, zoomTo

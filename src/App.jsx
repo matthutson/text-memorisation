@@ -5,6 +5,8 @@ import TextMemorisationApp from './components/TextMemorisationApp';
 import SignIn from './components/SignIn';
 import SessionsPage, { GuestBar } from './components/SessionsPage';
 import SessionPage from './components/SessionPage';
+import SetsPage from './components/SetsPage';
+import SetPage from './components/SetPage';
 import { getText, getCachedTags, getCachedTexts } from './utils/storage';
 import { isSignedIn, onAuthChange } from './utils/db';
 import { markOpened } from './utils/recentlyOpened';
@@ -56,6 +58,8 @@ class ErrorBoundary extends React.Component {
 //   /song/<songId>   -> practice view for that song
 //   /sessions        -> every session
 //   /session/<id>    -> one session
+//   /sets            -> sets of tunes
+//   /set/<id>        -> one set, wherever it is kept
 // A song opened from a session carries ?version=<the version it plays>.
 // /folder/<id> still resolves, so links made before tags keep working.
 const parseRoute = (path) => {
@@ -66,6 +70,10 @@ const parseRoute = (path) => {
   if (/^\/sessions\/?$/.test(pathname)) return { view: 'sessions' };
   const session = pathname.match(/^\/session\/([^/]+)\/?$/);
   if (session) return { view: 'session', sessionId: decodeURIComponent(session[1]), isNew: searchParams.has('new') };
+
+  if (/^\/sets\/?$/.test(pathname)) return { view: 'sets' };
+  const set = pathname.match(/^\/set\/([^/]+)\/?$/);
+  if (set) return { view: 'set', setId: decodeURIComponent(set[1]), isNew: searchParams.has('new') };
 
   const tag = pathname.match(/^\/(?:tag|folder)\/([^/]+)\/?$/);
   if (tag) return { view: 'home', tagId: decodeURIComponent(tag[1]) };
@@ -214,6 +222,8 @@ function App() {
 
   const openSession = (id, { isNew = false } = {}) => navigate(`/session/${encodeURIComponent(id)}${isNew ? '?new' : ''}`);
 
+  const openSet = (id, { isNew = false, replace = false } = {}) => navigate(`/set/${encodeURIComponent(id)}${isNew ? '?new' : ''}`, { replace });
+
   const openSessionSong = (song, versionId) => {
     setCurrentText(song);
     navigate(`/song/${encodeURIComponent(song.id)}${versionId ? `?version=${encodeURIComponent(versionId)}` : ''}`);
@@ -315,8 +325,21 @@ function App() {
           isGuest={isGuest}
           onBack={leaveTo('/sessions')}
           onOpenSong={openSessionSong}
+          onPlaySet={openSet}
           onViewAsGuest={() => viewAsGuest(true)}
         />
+      ) : route.view === 'set' ? (
+        <SetPage
+          key={route.setId}
+          setId={route.setId}
+          isNew={route.isNew}
+          isGuest={isGuest}
+          onBack={leaveTo(isGuest ? '/sessions' : '/sets')}
+          onOpenSet={openSet}
+          onOpenSong={openSessionSong}
+        />
+      ) : route.view === 'sets' && !isGuest ? (
+        <SetsPage onOpen={openSet} onBack={leaveTo('/')} />
       ) : route.view === 'sessions' || (isGuest && !isPractice) ? (
         // A guest has the sessions and what is in them, and nothing else
         <SessionsPage
@@ -328,6 +351,7 @@ function App() {
       ) : !isPractice ? (
         <HomePage
           onOpenSessions={() => navigate('/sessions')}
+          onOpenSets={() => navigate('/sets')}
           onPracticeText={handlePracticeText}
           selectedTagId={route.tagId}
           onSelectTag={handleSelectTag}

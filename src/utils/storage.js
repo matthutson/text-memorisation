@@ -667,18 +667,24 @@ const sessionRow = (session) => ({
 });
 const byAge = (list) => [...list].sort((a, b) => a.createdAt - b.createdAt);
 
-export const getCachedSessions = () =>
-  byAge([...(getCache('sessions')?.data || []), ...Object.values(readLocal(SESSIONS_KEY))]);
+// Sets made on their own are kept as one more record beside the sessions,
+// which already have sets in them, and left out wherever sessions are listed
+const MY_SETS = 'my-sets';
+const isSession = (session) => session.id !== MY_SETS;
+const cachedSessions = () => byAge([...(getCache('sessions')?.data || []), ...Object.values(readLocal(SESSIONS_KEY))]);
+export const getCachedSessions = () => cachedSessions().filter(isSession);
 
 /** Whether sessions are only on this device; null before the database is asked */
 export const sessionsAreLocal = () => (hasSessions === null ? null : !hasSessions);
 
-export const getSessions = async () => {
+export const getSessions = async () => (await loadSessions()).filter(isSession);
+
+const loadSessions = async () => {
   const { data, error } = await db.from('sessions').select('*');
   if (error) {
     if (error.status === 404) hasSessions = false;
     else console.error('Error fetching sessions:', error);
-    return getCachedSessions();
+    return cachedSessions();
   }
   hasSessions = true;
 
@@ -695,8 +701,8 @@ export const getSessions = async () => {
   return byAge([...result, ...Object.values(waiting)]);
 };
 
-export const createSession = async ({ name, details = {}, sets = [] }) => {
-  const session = { id: `session-${Date.now()}`, name, details, sets, createdAt: Date.now() };
+export const createSession = async ({ id = `session-${Date.now()}`, name, details = {}, sets = [] }) => {
+  const session = { id, name, details, sets, createdAt: Date.now() };
   if (hasSessions === null) await getSessions();
   if (hasSessions) {
     const { error } = await db.from('sessions').insert([sessionRow(session)]);
@@ -717,6 +723,32 @@ export const saveSession = async (session) => {
   const { error } = await db.from('sessions').update(sessionRow(session)).eq('id', session.id);
   if (error) throw error;
   setCache('sessions', (getCache('sessions')?.data || []).map(item => (item.id === session.id ? session : item)));
+};
+
+// ---- Sets of your own: [{ id, name, items: [{ songId, versionId }] }] ----
+
+const setsIn = (sessions) => sessions.find(session => session.id === MY_SETS)?.sets || [];
+export const newSetId = () => `mine-${Date.now()}`;
+export const getCachedMySets = () => setsIn(cachedSessions());
+export const getMySets = async () => setsIn(await loadSessions());
+
+/** Change one set, add it if it's new, or with nothing given take it away */
+let lastSave = Promise.resolve();
+export const saveMySet = (id, set) => {
+  // One at a time, or two quick changes would each undo the other
+  const saving = lastSave.catch(() => {}).then(() => writeMySet(id, set));
+  lastSave = saving;
+  return saving;
+};
+
+const writeMySet = async (id, set) => {
+  // Read again first, since another device may have changed the others
+  const record = (await loadSessions()).find(session => session.id === MY_SETS);
+  const sets = record?.sets || [];
+  const isThere = sets.some(item => item.id === id);
+  const next = !set ? sets.filter(item => item.id !== id) : isThere ? sets.map(item => (item.id === id ? set : item)) : [...sets, set];
+  if (record) await saveSession({ ...record, sets: next });
+  else await createSession({ id: MY_SETS, name: 'My sets', sets: next });
 };
 
 export const deleteSession = async (id) => {

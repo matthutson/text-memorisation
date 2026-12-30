@@ -207,7 +207,7 @@ const PlayGroup = ({ group, onPlay }) => {
   );
 };
 
-export default function HomePage({ onPracticeText, selectedTagId = 'all', onSelectTag, onOpenSessions, onPlayList, isDarkMode, onToggleDarkMode }) {
+export default function HomePage({ onPracticeText, selectedTagId = 'all', onSelectTag, onOpenSessions, onOpenSets, onPlayList, isDarkMode, onToggleDarkMode }) {
   const [tags, setTags] = useState(() => getCachedTags() || []);
   const [songs, setSongs] = useState(() => getCachedTexts() || []);
   const [search, setSearch] = useState('');
@@ -1114,6 +1114,7 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
               </Text>
             </Heading>
             <Flex gap="2" className="home-heading-end">
+              <Button size="3" variant="soft" onClick={() => { onOpenSets(); track('sets.open'); }}>Sets</Button>
               <Button size="3" variant="soft" onClick={() => { onOpenSessions(); track('sessions.open'); }}>Sessions</Button>
             </Flex>
           </Flex>

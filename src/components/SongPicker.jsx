@@ -6,7 +6,7 @@ import { useGrowingList } from '../hooks/useGrowingList';
 import { COMMONNESS, commonnessOf } from '../data/commonness';
 
 /** Choose songs from the library to put in a set, the best known first */
-export default function SongPicker({ songs, inSession, setName, isOpen, onOpenChange, onAdd }) {
+export default function SongPicker({ songs, inSession, setName, thing = 'tunes or songs', isOpen, onOpenChange, onAdd }) {
   const [search, setSearch] = useState('');
   const [chosen, setChosen] = useState([]);
 
@@ -29,8 +29,8 @@ export default function SongPicker({ songs, inSession, setName, isOpen, onOpenCh
   return (
     <Dialog.Root open={isOpen} onOpenChange={close}>
       <Dialog.Content maxWidth="560px" aria-describedby={undefined}>
-        <Dialog.Title>Add tunes or songs to {setName}</Dialog.Title>
-        <div className="ses-input"><input type="search" placeholder="Search" aria-label="Search tunes and songs" value={search} onChange={event => setSearch(event.target.value)} /></div>
+        <Dialog.Title>Add {thing} to {setName}</Dialog.Title>
+        <div className="ses-input"><input type="search" placeholder="Search" aria-label={`Search ${thing}`} value={search} onChange={event => setSearch(event.target.value)} /></div>
         <div className="ses-picker">
           {drawn.map(song => {
             const at = chosen.indexOf(song.id);
@@ -43,7 +43,7 @@ export default function SongPicker({ songs, inSession, setName, isOpen, onOpenCh
                 />
                 <span className="ses-pick-name">
                   {song.title}
-                  <small>{[song.artist, inSession.has(song.id) && 'already in this session'].filter(Boolean).join(' · ')}</small>
+                  <small>{[song.artist, inSession.has(song.id) && 'already in it'].filter(Boolean).join(' · ')}</small>
                 </span>
                 <CommonnessLabel song={song} />
               </label>

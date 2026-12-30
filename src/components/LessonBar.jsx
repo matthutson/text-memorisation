@@ -23,7 +23,7 @@ export default function LessonBar({ lesson, onCanPlay }) {
       <p className="lesson-note" aria-live="polite">{step.note}</p>
       <div className="lesson-foot">
         <ControlButton disabled={at === 0} onClick={() => go(at - 1)}>Back</ControlButton>
-        {step.isByHeart && <ControlButton onClick={() => lesson.setIsLooking(!lesson.isLooking)}>{lesson.isLooking ? 'Cover it' : 'Look'}</ControlButton>}
+        {(step.isByHeart || step.isByEar) && <ControlButton onClick={() => lesson.setIsLooking(!lesson.isLooking)}>{lesson.isLooking ? 'Cover it' : 'Look'}</ControlButton>}
         <ControlButton isOn onClick={() => { if (isLast) { stop({ isDone: true }); onCanPlay?.(); } else go(at + 1); }}>{isLast ? 'I can play this' : 'Next'}</ControlButton>
       </div>
       <Dialog.Root open={isListOpen} onOpenChange={setIsListOpen}>

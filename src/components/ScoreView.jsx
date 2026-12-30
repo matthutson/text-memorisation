@@ -75,12 +75,12 @@ export const ScoreSettings = ({ view, transpose, onTranspose, isSaving, onAdd, o
 );
 
 /** Plays the tune: repeat, metronome and start on the left, tempo on the right */
-export const ScoreTransport = ({ view, playlist }) => {
+export const ScoreTransport = ({ view, playlist, leading }) => {
   const { isReady, isPlaying, play, pause, toStart, isRepeatOn, setIsRepeatOn, hasClick, toggleClick, tempo, writtenTempo, setTempo } = view;
   return (
   <div className="player score-transport" role="group" aria-label="Play the tune">
     <div>
-      <RepeatButton isRepeatOn={isRepeatOn} setIsRepeatOn={setIsRepeatOn} playlist={playlist} thing="tune" />
+      {leading || <RepeatButton isRepeatOn={isRepeatOn} setIsRepeatOn={setIsRepeatOn} playlist={playlist} thing="tune" />}
       <button
         type="button"
         className={`tp-btn${hasClick ? ' is-on' : ''}`}
@@ -351,7 +351,8 @@ export const ScorePage = ({ view, scrollerRef, sheetRef, error, onPress, title, 
         </div>
         {!lesson?.isOn && (
           <div className="score-tools">
-            <ControlButton className="is-main" disabled={!lesson?.canStart} onClick={lesson?.start}>{lesson?.hasBegun ? 'Carry on learning' : 'Learn this'}</ControlButton>
+            <ControlButton className="is-main" disabled={!lesson?.canStart} onClick={() => lesson.start('page')}>{lesson?.hasBegun ? 'Carry on learning' : 'Learn this'}</ControlButton>
+            <ControlButton disabled={!lesson?.canStart} onClick={() => lesson.start('ear')}>By ear</ControlButton>
             {onCompare && <ControlButton onClick={onCompare} aria-label="Compare versions">Compare</ControlButton>}
             {onStatus && <StatusMenu song={song} onChange={onStatus} />}
           </div>
@@ -367,7 +368,7 @@ export const ScorePage = ({ view, scrollerRef, sheetRef, error, onPress, title, 
         )}
         {!isPlain && info}
         {error && <p role="alert" style={{ margin: 16, color: 'var(--red-11)' }}>{error}</p>}
-        <div className={`score-stage${lesson?.isCovered ? ' is-covered' : ''}`}>
+        <div className={`score-stage${lesson?.isCovered ? ' is-covered' : ''}${lesson?.step?.isByEar ? ' is-ear' : ''}`} data-cover={lesson?.isCovered ? lesson.cover : undefined} data-turn={view.isYourTurn || undefined}>
           <div ref={sheetRef} className="score-sheet" onClick={onPress} />
           {view.loop && !view.isStretching && (
             <LoopHandles bars={view.bars} loop={view.loop} barAt={view.barAt} onChange={view.setLoopRange} scrollerRef={scrollerRef} />

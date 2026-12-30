@@ -59,13 +59,17 @@ export function splitPhrases(timeline, measures) {
     .join(' ')).join('|');
   const known = new Map();
   return parts.flatMap((list, part) => cut(list, size).map((piece, i) => {
-    const phrase = { part, bit: i + 1, from: piece[0].index, to: piece.at(-1).index, sameAs: null };
+    const phrase = { part, bit: i + 1, from: piece[0].index, to: piece.at(-1).index, sameAs: null, startsOn: null };
+    const first = timeline.steps.find(step => step.at >= piece[0].start - TINY && step.notes.some(note => !note.isGrace));
+    phrase.startsOn = first ? noteName(Math.max(...first.notes.filter(note => !note.isGrace).map(note => note.midi))) : '';
     const notes = notesOf(piece);
     if (known.has(notes)) phrase.sameAs = known.get(notes);
     else known.set(notes, phrase);
     return phrase;
   }));
 }
+
+const noteName = (midi) => ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'B♭', 'B'][midi % 12];
 
 const partName = (part) => (part < 26 ? `Part ${String.fromCharCode(65 + part)}` : `Part ${part + 1}`);
 
@@ -108,6 +112,22 @@ export function planLesson(phrases) {
     { title: 'Without looking', note: 'Try it from memory. Look whenever you need to.', range: null, isByHeart: true }
   );
   return steps;
+}
+
+/**
+ * The way most of these tunes have been passed on: somebody plays a bit and you
+ * play it back. The page stays covered, and there's a gap each time to answer in.
+ */
+export function planByEar(phrases) {
+  const parts = [...new Set(phrases.map(phrase => phrase.part))];
+  const steps = phrases.filter(phrase => !phrase.sameAs).map((phrase, i) => ({
+    title: parts.length > 1 ? `${partName(phrase.part)}, bit ${phrase.bit}` : `Bit ${phrase.bit}`,
+    note: `${i ? '' : 'Listen, then find it in the gap. Hum it first if that helps. '}It starts on ${phrase.startsOn}.`,
+    range: { from: phrase.from, to: phrase.to },
+    isByEar: true,
+    hasGap: true
+  }));
+  return [...steps, { title: 'The whole tune', note: 'You’ve heard every bit of it now. Join in wherever you can.', range: null, isByEar: true }];
 }
 
 export const SLOW = 0.6;

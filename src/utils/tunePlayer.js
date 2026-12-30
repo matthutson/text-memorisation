@@ -204,11 +204,12 @@ export function layOut(osmd) {
 export class TunePlayer {
   isPlaying = false;
   hasClick = false;
+  hasGap = false; // whether to leave room after each time round the loop to play it back
   loop = null;   // { start, end } in quarter notes
   step = 0;      // where the playhead stands
 
-  constructor({ audio, fiddle, timeline, bpm, onStep, onEnd, goesAgain }) {
-    Object.assign(this, { audio, fiddle, timeline, bpm, onStep, onEnd, goesAgain });
+  constructor({ audio, fiddle, timeline, bpm, onStep, onEnd, onTurn, goesAgain }) {
+    Object.assign(this, { audio, fiddle, timeline, bpm, onStep, onEnd, onTurn, goesAgain });
   }
 
   // ---- What is heard when ----
@@ -236,7 +237,7 @@ export class TunePlayer {
       if (time > until) break;
       this.reached = next;
       if (next >= end - TINY) {
-        if (this.loop) this.beginAt(this.loop.start, this.comeRound(time));
+        if (this.loop) this.beginAt(this.loop.start, this.hasGap ? this.leaveGap(time) : this.comeRound(time));
         else if (this.goesAgain?.()) this.beginAt(0, this.comeRound(time)); // straight on, without losing the beat
         else this.endsAt = time;
         continue;
@@ -251,6 +252,10 @@ export class TunePlayer {
         this.nextStep++;
       }
     }
+
+    // Whose turn it is changes when it is heard to
+    const isTheirs = Boolean(this.gap && now >= this.gap.from - 0.02 && now < this.gap.to - 0.05);
+    if (isTheirs !== this.isTheirs) { this.isTheirs = isTheirs; this.onTurn?.(isTheirs); }
 
     // The playhead follows what is being heard, not what has been handed over
     let arrived = null;
@@ -282,6 +287,20 @@ export class TunePlayer {
     return time + (Math.max(0, whole - gap) * 60) / this.bpm;
   }
 
+  /** The loop's length again with nothing in it but the metronome, and when that is over */
+  leaveGap(time) {
+    const from = this.comeRound(time);
+    const { start, end } = this.loop;
+    const perQuarter = 60 / this.bpm;
+    if (this.hasClick) {
+      this.timeline.beats.filter(beat => beat.at >= start - TINY && beat.at < end - TINY)
+        .forEach(beat => this.fiddle.click(from + (beat.at - start) * perQuarter, beat.isFirst));
+    }
+    const to = from + (end - start) * perQuarter + from - time;
+    this.gap = { from: time, to };
+    return to;
+  }
+
   /** Grace notes come before the beat, out of the note before, so the note itself is on it */
   gracesOf(step) {
     const graces = (step?.notes || []).filter(note => note.isGrace);
@@ -308,6 +327,12 @@ export class TunePlayer {
     clearInterval(this.timer);
     this.isPlaying = false;
     this.shown = [];
+    this.endTurn();
+  }
+
+  endTurn() {
+    this.gap = null;
+    if (this.isTheirs) { this.isTheirs = false; this.onTurn?.(false); }
   }
 
   // ---- What can be asked of it ----
@@ -331,6 +356,7 @@ export class TunePlayer {
     clearInterval(this.timer);
     this.fiddle.stop();
     this.shown = [];
+    this.endTurn();
     this.endsAt = null;
     // Time for the bow to start, and for any grace notes before the first beat
     const first = this.timeline.steps.find(step => step.at >= position - TINY);
