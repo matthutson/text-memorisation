@@ -87,11 +87,11 @@
 .guest-bar + .ses-page .ses-bar { top: calc(44px + env(safe-area-inset-top, 0px)); padding-top: 8px; }
 
 /* What is known about the version on show, on the white of the page */
-.version-info { display: flex; align-items: center; gap: 8px; min-height: 44px; margin: 8px 8px 0; font-size: 14px; line-height: 20px; color: #60646c; }
+.version-info { display: flex; align-items: center; gap: 8px; min-height: 44px; margin: 8px 8px 0; font-size: 14px; line-height: 20px; color: var(--ink-soft); }
 .score-head .version-info { flex: 0 0 auto; margin: 0; }
 .score-head .version-info > span { display: none; }
 .version-info > span { flex: 1; min-width: 0; }
-.version-info .ctl-button { flex: 0 0 auto; padding: 0 14px; background: #f0f0f3; color: #1c2024; }
+.version-info .ctl-button { flex: 0 0 auto; padding: 0 14px; background: var(--paper-button); color: var(--ink); }
 .version-info .ctl-button.is-on { background: var(--accent-9); color: #fff; }
 .ses-from { display: block; font-size: 13px; line-height: 18px; color: var(--gray-11); }
 
@@ -149,11 +149,11 @@
 .lesson-list button { width: 100%; min-height: 48px; padding: 8px 12px; border: 0; border-radius: 10px; background: none; color: inherit; font: inherit; font-size: 16px; text-align: left; cursor: pointer; }
 .lesson-list button[aria-current] { background: var(--accent-a4); color: var(--accent-11); font-weight: 600; }
 .score-tools { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 8px 0; }
-.score-tools .ctl-button { flex: 0 0 auto; padding: 0 16px; background: #f0f0f3; color: #1c2024; }
+.score-tools .ctl-button { flex: 0 0 auto; padding: 0 16px; background: var(--paper-button); color: var(--ink); }
 .score-tools .ctl-button.is-main { background: var(--accent-9); color: #fff; }
 .score-tools .ctl-button:disabled { opacity: 0.5; }
 .score-stage.is-covered > * { visibility: hidden; }
-.score-stage.is-covered::after { content: 'Covered. You know more of it than you think.'; position: absolute; inset: 0; display: grid; place-items: start center; padding: 48px 24px; border-radius: 12px; background: #f0f0f3; color: #60646c; font-size: 16px; text-align: center; visibility: visible; }
+.score-stage.is-covered::after { content: 'Covered. You know more of it than you think.'; position: absolute; inset: 0; display: grid; place-items: start center; padding: 48px 24px; border-radius: 12px; background: var(--paper-button); color: var(--ink-soft); font-size: 16px; text-align: center; visibility: visible; }
 
 /* Two versions together: one over the other on a phone, side by side with room */
 .filter-sheet.is-tall { height: 900px; max-height: 92vh !important; max-height: calc(var(--sheet-room, 100dvh) * 0.94) !important; }
@@ -164,7 +164,15 @@
 .compare-head { display: flex; align-items: center; gap: 8px; padding: 8px; background: var(--gray-a2); }
 .compare-head .tp-play { position: relative; flex: 0 0 auto; display: grid; place-items: center; width: 52px; height: 44px; border: 0; }
 .compare-head select { flex: 1; min-width: 0; height: 44px; padding: 0 8px; border: 0; border-radius: 10px; background: var(--gray-a3); color: var(--gray-12); font: inherit; font-size: 16px; text-overflow: ellipsis; }
-.compare-page { flex: 1; min-height: 0; padding: 8px 4px; overflow: hidden auto; background: #fff; color: #1c2024; touch-action: pan-y; }
+.compare-page { flex: 1; min-height: 0; padding: 8px 4px; overflow: hidden auto; background: var(--paper); color: var(--ink); touch-action: pan-y; }
 .filter-foot:empty { display: none; }
 @media (min-width: 768px) { .compare-panes { grid-template: minmax(0, 1fr) / minmax(0, 1fr) minmax(0, 1fr); } }
 .mine-group + .shelf { margin-top: 32px; }
+
+/* The page the music is on: black on white, or light on dark to match the rest.
+   The notes come drawn in black, so they are given the ink's colour here, which
+   changes at once and needs nothing drawn again */
+.score-scroller, .compare-page { --paper: #fff; --ink: #1c2024; --ink-soft: #60646c; --notes: #000; --paper-button: #f0f0f3; --loop: #0d74ce; --loop-shade: #0090ff1f; }
+.dark .score-scroller, .dark .compare-page { --paper: #111113; --ink: #edeef0; --ink-soft: #b0b4ba; --notes: #e4e5e9; --paper-button: #212225; --loop: #3b9eff; --loop-shade: #0090ff40; }
+:is(.score-sheet, .compare-page) svg [fill='#000000'] { fill: var(--notes); }
+:is(.score-sheet, .compare-page) svg [stroke='#000000'] { stroke: var(--notes); }

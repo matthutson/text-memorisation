@@ -296,39 +296,39 @@ export const ScorePage = ({ view, scrollerRef, sheetRef, error, onPress, title, 
         height: 100%;
         overflow-x: hidden;
         overflow-y: auto;
-        background: #fff;
-        color: #1c2024;
+        background: var(--paper);
+        color: var(--ink);
         /* One finger scrolls; two are ours, not the browser's page zoom */
         touch-action: pan-y;
         -webkit-overflow-scrolling: touch;
       }
       .score-paper { max-width: 1200px; margin: 0 auto; padding: 16px 8px 40vh; }
       .score-title { margin: 0 8px; font-size: 17px; line-height: 24px; font-weight: 600; }
-      .score-about { display: flex; flex-wrap: wrap; gap: 0 16px; margin: 4px 8px 0; font-size: 14px; line-height: 20px; color: #60646c; }
+      .score-about { display: flex; flex-wrap: wrap; gap: 0 16px; margin: 4px 8px 0; font-size: 14px; line-height: 20px; color: var(--ink-soft); }
       .score-about > .explain { margin: 0; }
-      .score-artist { margin: 0 8px; font-size: 14px; line-height: 20px; color: #60646c; }
+      .score-artist { margin: 0 8px; font-size: 14px; line-height: 20px; color: var(--ink-soft); }
       /* Its own layer, so the playhead sits behind the notes but over the paper */
       .score-stage { position: relative; isolation: isolate; margin-top: 8px; }
       .score-sheet { position: relative; z-index: 1; min-height: 200px; cursor: pointer; }
-      .loop-shade { position: absolute; z-index: 0; background: #0090ff1f; border-radius: 4px; pointer-events: none; }
+      .loop-shade { position: absolute; z-index: 0; background: var(--loop-shade); border-radius: 4px; pointer-events: none; }
       .loop-handle { position: absolute; z-index: 2; width: 0; touch-action: none; cursor: ew-resize; outline: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
       /* What can be taken hold of, a good deal bigger than what is seen */
       .loop-handle { width: 44px; box-sizing: content-box; }
       .loop-handle.is-from { padding: 32px 0 6px; transform: translate(-16px, -32px); }
       .loop-handle.is-to { padding: 6px 0 32px; transform: translate(-28px, -6px); }
-      .loop-handle::before { content: ''; position: absolute; top: 0; bottom: 0; width: 2px; background: #0d74ce; }
-      .loop-handle::after { content: ''; position: absolute; width: 16px; height: 16px; border-radius: 50%; background: #0d74ce; box-shadow: 0 1px 4px #0000004d; }
+      .loop-handle::before { content: ''; position: absolute; top: 0; bottom: 0; width: 2px; background: var(--loop); }
+      .loop-handle::after { content: ''; position: absolute; width: 16px; height: 16px; border-radius: 50%; background: var(--loop); box-shadow: 0 1px 4px #0000004d; }
       .loop-handle.is-from::before { left: 15px; top: 20px; }
       .loop-handle.is-from::after { left: 8px; top: 8px; }
       .loop-handle.is-to::before { left: 27px; bottom: 20px; }
       .loop-handle.is-to::after { left: 20px; bottom: 8px; }
-      .loop-handle:focus-visible::after { outline: 2px solid #0d74ce; outline-offset: 3px; }
-      .loop-label { position: absolute; z-index: 3; left: 50%; transform: translateX(-50%); padding: 4px 12px; border-radius: 14px; background: #1c2024; color: #fff; font-size: 14px; line-height: 20px; white-space: nowrap; pointer-events: none; }
+      .loop-handle:focus-visible::after { outline: 2px solid var(--loop); outline-offset: 3px; }
+      .loop-label { position: absolute; z-index: 3; left: 50%; transform: translateX(-50%); padding: 4px 12px; border-radius: 14px; background: var(--ink); color: var(--paper); font-size: 14px; line-height: 20px; white-space: nowrap; pointer-events: none; }
       .score-head { display: flex; align-items: flex-start; gap: 8px; margin-right: 8px; }
       .score-head > div { flex: 1; min-width: 0; }
-      .score-head .ctl-button { flex: 0 0 auto; padding: 0 14px; background: #f0f0f3; color: #1c2024; }
+      .score-head .ctl-button { flex: 0 0 auto; padding: 0 14px; background: var(--paper-button); color: var(--ink); }
       .score-choice { display: flex; gap: 8px; margin: 12px 8px 0; overflow-x: auto; }
-      .score-choice .ctl-button { flex: 0 0 auto; background: #f0f0f3; color: #1c2024; }
+      .score-choice .ctl-button { flex: 0 0 auto; background: var(--paper-button); color: var(--ink); }
       .score-choice .ctl-button.is-on { background: var(--accent-9); color: #fff; }
       .score-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; height: 100%; padding: 24px; text-align: center; background: var(--gray-1); color: var(--gray-12); }
       .score-empty .ctl-button { flex: 0 0 44px; padding: 0 20px; background: var(--accent-9); color: #fff; }
@@ -375,7 +375,7 @@ export const ScorePage = ({ view, scrollerRef, sheetRef, error, onPress, title, 
           </div>
         )}
         {!isPlain && info}
-        {error && <p role="alert" style={{ margin: 16, color: '#ce2c31' }}>{error}</p>}
+        {error && <p role="alert" style={{ margin: 16, color: 'var(--red-11)' }}>{error}</p>}
         <div className={`score-stage${lesson?.isCovered ? ' is-covered' : ''}`}>
           <div ref={sheetRef} className="score-sheet" onClick={onPress} />
           {view.loop && !view.isStretching && (

@@ -65,6 +65,11 @@
 .ctl-thumb.is-still { transition: none; }
 
 /* Laid over a button on an iPhone so that it taps back: see haptics.js */
+/* Whatever holds one keeps it in: without this it covers its neighbours too, and
+   takes their taps. No weight of its own, so a button placed some other way stays.
+   Radix resets its own buttons, so those need the rule said louder */
+:where(:has(> .tap-switch)) { position: relative; }
+.rt-reset.rt-BaseButton:where(:has(> .tap-switch)) { position: relative; }
 .tap-switch { position: absolute; inset: 0; border-radius: inherit; cursor: inherit; }
 .tap-switch input { position: absolute; width: 1px; height: 1px; margin: 0; opacity: 0; pointer-events: none; }
 
