@@ -5,6 +5,7 @@ import { MAX_TEMPO, MAX_ZOOM, MIN_TEMPO, MIN_ZOOM } from '../hooks/useScore';
 import { formatSteps } from '../utils/chords';
 import { track } from '../utils/usage';
 import { Explain } from './Words';
+import RepeatButton from './RepeatButton';
 import AppearanceField from './AppearanceField';
 import { StatusMenu } from './StatusMenu';
 import './sessions.css';
@@ -74,22 +75,12 @@ export const ScoreSettings = ({ view, transpose, onTranspose, isSaving, onAdd, o
 );
 
 /** Plays the tune: repeat, metronome and start on the left, tempo on the right */
-export const ScoreTransport = ({ view }) => {
+export const ScoreTransport = ({ view, playlist }) => {
   const { isReady, isPlaying, play, pause, toStart, isRepeatOn, setIsRepeatOn, hasClick, toggleClick, tempo, writtenTempo, setTempo } = view;
   return (
   <div className="player score-transport" role="group" aria-label="Play the tune">
     <div>
-      <button
-        type="button"
-        className={`tp-btn${isRepeatOn ? ' is-on' : ''}`}
-        onClick={() => { setIsRepeatOn(!isRepeatOn); track('music.repeat', isRepeatOn ? 'off' : 'on'); }}
-        title={isRepeatOn ? 'Stop repeating' : 'Repeat the tune, or drag the handles to repeat part of it'}
-        aria-label="Repeat the tune"
-        aria-pressed={isRepeatOn}
-      >
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M17 2l4 4-4 4M3 11V9a3 3 0 0 1 3-3h15M7 22l-4-4 4-4M21 13v2a3 3 0 0 1-3 3H3" /></svg>
-        <Tap />
-      </button>
+      <RepeatButton isRepeatOn={isRepeatOn} setIsRepeatOn={setIsRepeatOn} playlist={playlist} thing="tune" />
       <button
         type="button"
         className={`tp-btn${hasClick ? ' is-on' : ''}`}

@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import SongAudio from '../utils/songAudio';
 import { peaksFromBuffer } from '../utils/peaks';
 import { ControlButton, ControlRow, Field, Stepper, Tap } from './Controls';
+import RepeatButton from './RepeatButton';
 import { boolOr, loadSettings, numberOr, saveSettings } from '../utils/practiceSettings';
 import { snapLoop, stickySnap, secondsPerBeat, gridUnit, findOnsets, nearestOnset } from '../utils/beatGrid';
 import { track } from '../utils/usage';
@@ -57,7 +58,12 @@ export default function SongPlayer({
   // Another panel wants the screen: fold down until it is done with, and say
   // so when the fold button is pressed instead of opening on top of it
   isYielding = false,
-  onReclaim
+  onReclaim,
+  // Going through a list: every song plays to its end, whatever part of it was
+  // left looping, and says when it gets there
+  playlist = null,
+  onEnd,
+  onFail
 }) {
   // How this song was left last time: its speed, key, loop and zoom
   const saved = useMemo(() => loadSettings(songId), [songId]);
@@ -82,6 +88,10 @@ export default function SongPlayer({
   const [isRepeatOn, setIsRepeatOn] = useState(() => boolOr(saved.isRepeatOn, false));
   const repeatRef = useRef(isRepeatOn);
   repeatRef.current = isRepeatOn;
+  const isInList = Boolean(playlist?.isOn);
+  const isLooping = isLoopOn && !isInList;
+  const listRef = useRef({});
+  listRef.current = { isInList, onEnd, onFail };
   const [speed, setSpeed] = useState(() => numberOr(saved.speed, 1, { min: 0.25, max: 2 }));
   const [pitch, setPitch] = useState(() => numberOr(saved.pitch, 0, { min: -12, max: 12 }));
   const [zoom, setZoom] = useState(() => numberOr(saved.zoom, 1, { min: 1, max: 32 }));
@@ -135,7 +145,7 @@ export default function SongPlayer({
       })
       .catch(error => {
         console.warn('[SongPlayer] Could not load the tracks:', error?.message || error);
-        if (!cancelled) setEngineState('error');
+        if (!cancelled) { setEngineState('error'); listRef.current.onFail?.(); }
       });
 
     const offPlay = engine.on('play', () => setIsPlaying(true));
@@ -143,6 +153,7 @@ export default function SongPlayer({
     // A seek from elsewhere still moves the readout and the playhead
     // An A-B loop never reaches the end, so this only ever repeats the song
     const offEnd = engine.on('end', () => {
+      if (listRef.current.isInList) { listRef.current.onEnd?.(); return; }
       if (!repeatRef.current) return;
       engine.seek(0);
       engine.play();
@@ -229,9 +240,9 @@ export default function SongPlayer({
   useEffect(() => {
     const engine = engineRef.current;
     if (!engine) return;
-    if (isLoopOn && loopA !== null && loopB !== null && loopB > loopA) engine.setLoop(loopA, loopB);
+    if (isLooping && loopA !== null && loopB !== null && loopB > loopA) engine.setLoop(loopA, loopB);
     else engine.setLoop(null, null);
-  }, [isLoopOn, loopA, loopB, engineState]);
+  }, [isLooping, loopA, loopB, engineState]);
 
   // Keep the song's settings for next time
   useEffect(() => {
@@ -487,17 +498,7 @@ export default function SongPlayer({
           beyond them, and repeat and fold matching each other at the ends. A
           grid keeps the middle in the middle whatever the clocks say. */}
       <div className="player-transport">
-        <button
-          type="button"
-          className={`tp-btn${isRepeatOn ? ' is-on' : ''}`}
-          onClick={() => { setIsRepeatOn(!isRepeatOn); track('transport.repeat', isRepeatOn ? 'off' : 'on'); }}
-          title={isRepeatOn ? 'Stop repeating the song' : 'Play the song again each time it ends'}
-          aria-label="Repeat the song"
-          aria-pressed={isRepeatOn}
-        >
-          <Glyph name="repeat" size={20} />
-          <Tap />
-        </button>
+        <RepeatButton isRepeatOn={isRepeatOn} setIsRepeatOn={setIsRepeatOn} playlist={playlist} />
         <span ref={elapsedLabelRef} className="tp-clock">
           {formatTime(displayTime, clockOptions())}
         </span>
@@ -561,12 +562,12 @@ export default function SongPlayer({
               <ControlButton isOn={loopA !== null} onClick={setA} title="Start the loop at the playhead" aria-label="Start the loop here">A</ControlButton>
               <ControlButton isOn={loopB !== null} onClick={setB} disabled={loopA === null} title="End the loop at the playhead" aria-label="End the loop here">B</ControlButton>
               <ControlButton
-                isOn={isLoopOn && loopB !== null}
-                onClick={() => { setIsLoopOn(!isLoopOn); track('loop.toggle', isLoopOn ? 'off' : 'on'); }}
+                isOn={isLooping && loopB !== null}
+                onClick={() => { if (isInList) playlist.stop(); setIsLoopOn(!isLooping); track('loop.toggle', isLoopOn ? 'off' : 'on'); }}
                 disabled={loopA === null || loopB === null}
                 title="Repeat from A to B"
                 aria-label="Repeat from A to B"
-              >{isLoopOn && loopB !== null ? 'On' : 'Off'}</ControlButton>
+              >{isLooping && loopB !== null ? 'On' : 'Off'}</ControlButton>
               <ControlButton
                 isOn={isSnapOn}
                 onClick={() => {

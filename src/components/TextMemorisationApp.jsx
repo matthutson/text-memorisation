@@ -17,6 +17,8 @@ import { downloadScore } from '../utils/transposeXml';
 import { useScore } from '../hooks/useScore';
 import { useLesson } from '../hooks/useLesson';
 import AppearanceField from './AppearanceField';
+import PlaylistBar from './PlaylistBar';
+import { playsBy } from '../utils/playlist';
 import LessonBar from './LessonBar';
 import CompareSheet from './CompareSheet';
 import { versionsToCompare } from '../utils/compareVersions';
@@ -31,7 +33,7 @@ const formatClock = (seconds) => {
   return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
 };
 
-export default function TextMemorisationApp({ initialText = '', isGuest = false, openVersionId = null, textData, onExit, onTextDataUpdate, isDarkMode, onToggleDarkMode }) {
+export default function TextMemorisationApp({ initialText = '', isGuest = false, openVersionId = null, textData, onExit, onTextDataUpdate, isDarkMode, onToggleDarkMode, playlist = null }) {
   // How this song was left last time it was practised
   const songId = textData?.id;
   const stored = useMemo(() => loadSettings(songId), [songId]);
@@ -162,7 +164,7 @@ export default function TextMemorisationApp({ initialText = '', isGuest = false,
   const [metronomeMeter, setMetronomeMeter] = useState(() => numberOr(saved.metronomeMeter, 4, { min: 1, max: 12 }));
   // 'text' or 'music'. A guest has the tune but not the words, and a version a
   // session picked is a tune, so both start there.
-  const [currentTab, setCurrentTab] = useState(hasTuneOnly || openVersionId ? 'music' : 'text');
+  const [currentTab, setCurrentTab] = useState(hasTuneOnly || openVersionId || (playlist?.isOn && playsBy(textData) === 'score') ? 'music' : 'text');
   const [isOriginsOpen, setIsOriginsOpen] = useState(false);
   // The song's MusicXML scores, and the one on show in the Tune tab
   const [scores, setScores] = useState(() => textData?.scores || []);
@@ -832,8 +834,29 @@ export default function TextMemorisationApp({ initialText = '', isGuest = false,
     isShown: currentTab === 'music',
     transpose: scoreTranspose,
     screenKind,
-    onPlay: () => engine?.pause()
+    onPlay: () => engine?.pause(),
+    rounds: playlist?.isOn ? playlist.rounds : 1,
+    onEnd: playlist?.isOn ? () => playlist.step(1, true) : undefined
   });
+  // In a playlist the song starts itself, once, as soon as it can be heard
+  const isDueRef = useRef(Boolean(playlist?.isDue));
+  const canBeHeard = currentTab === 'music' ? scoreView.isReady : Boolean(engine);
+  useEffect(() => {
+    if (!isDueRef.current || !canBeHeard) return;
+    isDueRef.current = false;
+    if (currentTab === 'music') scoreView.play();
+    else engine.play().catch(cause => console.warn('The next song could not start by itself:', cause));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [canBeHeard]);
+  // One that can't be opened is passed over, after long enough to see why
+  const missRef = useRef(null);
+  missRef.current = playlist?.isOn && isDueRef.current ? playlist.miss : null;
+  const scoreError = scoreView.error;
+  useEffect(() => {
+    if (!scoreError) return undefined;
+    const timer = setTimeout(() => missRef.current?.(), 2500);
+    return () => clearTimeout(timer);
+  }, [scoreError]);
   // A guest only sees what's in a session, so only this song's own versions
   const [isCompareOpen, setIsCompareOpen] = useState(false);
   const comparable = useMemo(() => (textData ? versionsToCompare(textData, versions, isGuest ? null : tuneNotes?.sameTune) : []), [textData, versions, isGuest, tuneNotes]);
@@ -856,6 +879,7 @@ export default function TextMemorisationApp({ initialText = '', isGuest = false,
     }
   };
   const startLesson = () => {
+    playlist?.stop();
     lesson.start();
     if (!isGuest && status !== 'learning' && status !== 'learned') saveStatus(textData, 'learning');
   };
@@ -1860,7 +1884,10 @@ export default function TextMemorisationApp({ initialText = '', isGuest = false,
                 {currentTab === 'music' && activeScore && lesson.isOn && (
                   <LessonBar lesson={lesson} onCanPlay={isGuest ? undefined : () => saveStatus(textData, 'learned')} />
                 )}
-                {currentTab === 'music' && activeScore && <ScoreTransport view={scoreView} />}
+                {playlist?.isOn && !(lesson.isOn && currentTab === 'music') && (
+                  <PlaylistBar playlist={playlist} hasRounds={currentTab === 'music'} isPlaying={isSongPlaying || scoreView.isPlaying} />
+                )}
+                {currentTab === 'music' && activeScore && <ScoreTransport view={scoreView} playlist={playlist} />}
 
                 {/* Backing track transport: waveform, A-B loop, speed and pitch.
                     It belongs to the words; out of sight it keeps its place */}
@@ -1874,6 +1901,9 @@ export default function TextMemorisationApp({ initialText = '', isGuest = false,
                   isStemsPanelOpen={isStemPlayerVisible}
                   onToggleStemsPanel={() => { setIsStemPlayerVisible(!isStemPlayerVisible); track('stems.panel', isStemPlayerVisible ? 'close' : 'open'); }}
                   onEngineReady={handleEngineReady}
+                  playlist={playlist}
+                  onEnd={() => playlist?.step(1, true)}
+                  onFail={() => missRef.current?.()}
                   bpm={metronomeBPM}
                   meter={metronomeMeter}
                 />

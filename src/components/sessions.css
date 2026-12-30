@@ -127,9 +127,11 @@
 .shelf-card span { font-size: 14px; line-height: 20px; color: var(--gray-11); }
 .why p { margin: 0 0 16px; font-size: 17px; line-height: 28px; }
 .mine-group + .mine-group { margin-top: 32px; }
-.mine-group h2 { margin: 0 0 12px; font-size: 16px; line-height: 24px; font-weight: 600; }
+.mine-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; margin-bottom: 8px; }
+.mine-head .ctl-button { flex: 0 0 auto; gap: 8px; padding: 0 16px 0 12px; }
+.mine-group h2 { margin: 0; font-size: 16px; line-height: 24px; font-weight: 600; }
 .mine-group h2 span { margin-left: 8px; font-size: 14px; font-weight: 400; color: var(--gray-11); }
-.mine-group > p { margin: -8px 0 12px; font-size: 14px; line-height: 20px; color: var(--gray-11); }
+.mine-group > p { margin: -4px 0 12px; font-size: 14px; line-height: 20px; color: var(--gray-11); }
 .mine-empty { max-width: 440px; margin: 0 auto; padding: 48px 0; text-align: center; font-size: 16px; line-height: 24px; color: var(--gray-11); }
 
 /* Learning a tune: sits over the player, and takes as little of the page as it can */
@@ -176,3 +178,13 @@
 .dark .score-scroller, .dark .compare-page { --paper: #111113; --ink: #edeef0; --ink-soft: #b0b4ba; --notes: #e4e5e9; --paper-button: #212225; --loop: #3b9eff; --loop-shade: #0090ff40; }
 :is(.score-sheet, .compare-page) svg [fill='#000000'] { fill: var(--notes); }
 :is(.score-sheet, .compare-page) svg [stroke='#000000'] { stroke: var(--notes); }
+
+/* Going through a list, above whichever player is playing it */
+.playlist { flex-shrink: 0; display: flex; align-items: center; gap: 4px; padding: 6px 12px 0; border-top: 1px solid var(--gray-a5); background: var(--color-panel-solid); color: var(--gray-12); }
+.playlist-words { flex: 1; min-width: 0; display: flex; flex-direction: column; padding-left: 4px; font-size: 14px; line-height: 20px; }
+.playlist-words > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.playlist-words strong { font-weight: 600; }
+.playlist-words strong span { margin-left: 8px; font-weight: 400; }
+.playlist-words span { color: var(--gray-11); }
+.playlist .playlist-rounds { flex: 0 0 44px; padding: 0; }
+.playlist + .player, .playlist + div > .player { border-top: 0; }

@@ -5,10 +5,11 @@ import TextMemorisationApp from './components/TextMemorisationApp';
 import SignIn from './components/SignIn';
 import SessionsPage, { GuestBar } from './components/SessionsPage';
 import SessionPage from './components/SessionPage';
-import { getText, getCachedTags } from './utils/storage';
+import { getText, getCachedTags, getCachedTexts } from './utils/storage';
 import { isSignedIn, onAuthChange } from './utils/db';
 import { markOpened } from './utils/recentlyOpened';
 import { chooseAppearance, useAppearance } from './hooks/useAppearance';
+import { listAround, playsBy, wakeSound } from './utils/playlist';
 import { WordsProvider } from './components/Words';
 import './components/controls.css';
 import './components/sessions.css';
@@ -162,6 +163,55 @@ function App() {
     navigate(`/song/${encodeURIComponent(text.id)}`);
   };
 
+  // ---- Going through a list, one song after another ----
+
+  const [list, setList] = useState(null); // { name, ids, songId, isDue, missed }
+  const [turn, setTurn] = useState(0); // each song that comes round starts afresh
+  const [rounds, setRounds] = useState(() => Number(localStorage.getItem('playlistRounds')) || 1);
+
+  const playInList = (next, songId, { isDue = true, replace = true } = {}) => {
+    const song = (getCachedTexts() || []).find(text => text.id === songId);
+    if (!song) { setList(null); return; }
+    setList({ ...next, songId, isDue });
+    setTurn(turn + 1);
+    setCurrentText(song);
+    // One place in the history for the whole list, so Back leaves it
+    navigate(`/song/${encodeURIComponent(songId)}`, { replace });
+  };
+  const playList = (name, songs) => {
+    wakeSound();
+    playInList({ name, ids: songs.map(song => song.id), missed: 0 }, songs[0].id, { replace: false });
+  };
+  // Leaving for home, or for another song, is the end of it
+  const isAstray = Boolean(list) && (route.view !== 'practice' || route.songId !== list.songId);
+  if (isAstray) setList(null);
+
+  const playlistFor = (song) => {
+    if (!song || isGuest) return null;
+    const songs = getCachedTexts() || [];
+    const { name, ids } = list || listAround(songs.find(item => item.id === song.id) || song, songs);
+    const at = ids.indexOf(song.id);
+    const from = (by) => ids[((at < 0 && by < 0 ? 0 : at) + by + ids.length) % ids.length];
+    const step = (by, isDue, missed = 0) => playInList({ name, ids, missed }, from(by), { isDue });
+    return {
+      name, at, rounds, step,
+      isOn: Boolean(list),
+      isDue: Boolean(list?.isDue),
+      count: ids.length,
+      next: songs.find(item => item.id === from(1))?.title || '',
+      canStart: Boolean(playsBy(song)) && ids.some(id => id !== song.id),
+      start: () => {
+        wakeSound();
+        // One that isn't on the list yet is where it starts from
+        setList({ name, ids: at < 0 ? [song.id, ...ids] : ids, songId: song.id, isDue: false, missed: 0 });
+      },
+      stop: () => setList(null),
+      // When none of them will open there is nothing to go round
+      miss: () => (list.missed + 1 >= ids.length ? setList(null) : step(1, true, list.missed + 1)),
+      setRounds: (next) => { setRounds(next); localStorage.setItem('playlistRounds', String(next)); }
+    };
+  };
+
   const openSession = (id, { isNew = false } = {}) => navigate(`/session/${encodeURIComponent(id)}${isNew ? '?new' : ''}`);
 
   const openSessionSong = (song, versionId) => {
@@ -281,12 +331,14 @@ function App() {
           onPracticeText={handlePracticeText}
           selectedTagId={route.tagId}
           onSelectTag={handleSelectTag}
+          onPlayList={playList}
           isDarkMode={isDarkMode}
           onToggleDarkMode={toggleDarkMode}
         />
       ) : (
         <TextMemorisationApp
-          key={isGuest ? 'guest' : 'admin'}
+          key={`${isGuest ? 'guest' : 'admin'} ${turn}`}
+          playlist={playlistFor(currentText)}
           isGuest={isGuest}
           openVersionId={route.versionId}
           initialText={currentText?.content || ''}

@@ -69,10 +69,21 @@ class LoopingBufferSource {
   }
 }
 
+// One way out for every song. A phone gives a new one no sound until something
+// is pressed, and in a playlist the next song comes round with nothing pressed.
+let shared = null;
+let users = 0;
+let idle = null;
+export const songContext = () => {
+  shared ||= new (window.AudioContext || window.webkitAudioContext)();
+  return shared;
+};
+
 export default class SongAudio {
   constructor() {
-    const AudioContextClass = window.AudioContext || window.webkitAudioContext;
-    this.context = new AudioContextClass();
+    this.context = songContext();
+    users++;
+    clearTimeout(idle);
     this.tracks = []; // { src, buffer, shifter, node, gain, panner, source, volume, muted, pan }
     this.isPlain = true; // playing straight, without the shifter in the way
     this.startedAt = 0;  // context time when the straight playback began
@@ -314,7 +325,8 @@ export default class SongAudio {
 
   async play() {
     if (!this.isLoaded || this.isPlaying) return;
-    if (this.context.state === 'suspended') await this.context.resume();
+    if (this.context.state !== 'running') await this.context.resume();
+    if (this.isDestroyed || this.isPlaying) return; // left, or pressed twice, while it woke
     this.#start(this.pausedAt);
     this.isPlaying = true;
     this.emit('play');
@@ -452,6 +464,11 @@ export default class SongAudio {
     this.stop();
     this.tracks = [];
     this.listeners = {};
-    if (this.context.state !== 'closed') this.context.close();
+    if (this.isDestroyed) return;
+    this.isDestroyed = true;
+    users--;
+    // Let go of the speaker, unless another song is about to want it
+    clearTimeout(idle);
+    idle = setTimeout(() => { if (!users) this.context.suspend().catch(() => {}); }, 5000);
   }
 }

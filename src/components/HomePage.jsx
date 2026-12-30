@@ -51,6 +51,7 @@ import StarterShelf from './StarterShelf';
 import WhyDialog from './WhyDialog';
 import AppearanceField from './AppearanceField';
 import { StatusItems } from './StatusMenu';
+import { playable } from '../utils/playlist';
 import { groupMine, markStatus, mightLike, statusOf } from '../utils/myTunes';
 import { findStarters } from '../data/starters';
 import { commonnessOf } from '../data/commonness';
@@ -191,7 +192,20 @@ const wordsIn = (html) => (html.replace(/<[^>]+>|&nbsp;/g, '').trim() ? html : '
 
 const isYouTubeLink = (url) => /(?:youtube\.com\/watch|youtu\.be\/|youtube\.com\/shorts)/.test(url || '');
 
-export default function HomePage({ onPracticeText, selectedTagId = 'all', onSelectTag, onOpenSessions, isDarkMode, onToggleDarkMode }) {
+/** Play a group from the top, one after another. Some may have nothing to play yet */
+const PlayGroup = ({ group, onPlay }) => {
+  const songs = playable(group.songs);
+  if (songs.length < 2) return null;
+  const label = songs.length === group.songs.length ? 'Play all' : `Play ${songs.length}`;
+  return (
+    <ControlButton onClick={() => { onPlay(group.title, songs); track('playlist', group.id); }} aria-label={`${label}: ${group.title}${songs.length === group.songs.length ? '' : '. The others have nothing to play yet'}`}>
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 5l12 7-12 7z" /></svg>
+      {label}
+    </ControlButton>
+  );
+};
+
+export default function HomePage({ onPracticeText, selectedTagId = 'all', onSelectTag, onOpenSessions, onPlayList, isDarkMode, onToggleDarkMode }) {
   const [tags, setTags] = useState(() => getCachedTags() || []);
   const [songs, setSongs] = useState(() => getCachedTexts() || []);
   const [search, setSearch] = useState('');
@@ -1093,7 +1107,10 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
             <>
               {groupMine(visibleSongs).map(group => (
                 <section key={group.id} className="mine-group">
-                  <h2>{group.title}<span>{group.songs.length}</span></h2>
+                  <div className="mine-head">
+                    <h2>{group.title}<span>{group.songs.length}</span></h2>
+                    <PlayGroup group={group} onPlay={onPlayList} />
+                  </div>
                   {group.note && <p>{group.note}</p>}
                   {songList(group.songs)}
                 </section>

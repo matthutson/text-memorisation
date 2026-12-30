@@ -58,7 +58,7 @@ const nearestMeasure = (osmd, x, y) => {
   return best;
 };
 
-export function useScore({ score, scoreKey, isShown, transpose, screenKind, onPlay }) {
+export function useScore({ score, scoreKey, isShown, transpose, screenKind, onPlay, onEnd, rounds = 1 }) {
   const scrollerRef = useRef(null);
   const sheetRef = useRef(null);
   const osmdRef = useRef(null);
@@ -69,6 +69,12 @@ export function useScore({ score, scoreKey, isShown, transpose, screenKind, onPl
   const placeRef = useRef(null);
   const onPlayRef = useRef(onPlay);
   onPlayRef.current = onPlay;
+  const onEndRef = useRef(onEnd);
+  onEndRef.current = onEnd;
+  // How many times through before it's over, and how many have been
+  const roundsRef = useRef(rounds);
+  roundsRef.current = rounds;
+  const roundRef = useRef(1);
 
   const [isPlaying, setIsPlaying] = useState(false);
   const [isReady, setIsReady] = useState(false);
@@ -181,7 +187,14 @@ export function useScore({ score, scoreKey, isShown, transpose, screenKind, onPl
           timeline: layOut(osmd),
           bpm,
           onStep: (step) => { if (!isStale) { pointAt(player, step); keepCursorInView(); } },
-          onEnd: () => { if (!isStale) { osmd.cursor.hide(); setIsPlaying(false); } }
+          goesAgain: () => (roundRef.current < roundsRef.current ? Boolean(++roundRef.current) : false),
+          onEnd: () => {
+            if (isStale) return;
+            osmd.cursor.hide();
+            setIsPlaying(false);
+            roundRef.current = 1;
+            onEndRef.current?.();
+          }
         });
         player.hasClick = hasClickRef.current;
         player.setLoop(loopRef.current);
@@ -393,6 +406,7 @@ export function useScore({ score, scoreKey, isShown, transpose, screenKind, onPl
     const player = playerRef.current;
     if (!player) return;
     const step = player.firstStep();
+    roundRef.current = 1;
     player.goTo(step);
     pointAt(player, step);
     if (step === 0) scrollerRef.current?.scrollTo({ top: 0, behavior: 'smooth' });

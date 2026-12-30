@@ -207,8 +207,8 @@ export class TunePlayer {
   loop = null;   // { start, end } in quarter notes
   step = 0;      // where the playhead stands
 
-  constructor({ audio, fiddle, timeline, bpm, onStep, onEnd }) {
-    Object.assign(this, { audio, fiddle, timeline, bpm, onStep, onEnd });
+  constructor({ audio, fiddle, timeline, bpm, onStep, onEnd, goesAgain }) {
+    Object.assign(this, { audio, fiddle, timeline, bpm, onStep, onEnd, goesAgain });
   }
 
   // ---- What is heard when ----
@@ -237,6 +237,7 @@ export class TunePlayer {
       this.reached = next;
       if (next >= end - TINY) {
         if (this.loop) this.beginAt(this.loop.start, this.comeRound(time));
+        else if (this.goesAgain?.()) this.beginAt(0, this.comeRound(time)); // straight on, without losing the beat
         else this.endsAt = time;
         continue;
       }
@@ -269,7 +270,7 @@ export class TunePlayer {
    * for the beat, and any click in the wait is made.
    */
   comeRound(time) {
-    const { start, end } = this.loop;
+    const { start, end } = this.loop || { start: 0, end: this.timeline.length };
     const inside = this.timeline.beats.filter(beat => beat.at >= start - TINY && beat.at < end - TINY);
     if (!inside.length) return time;
     const last = inside[inside.length - 1];
