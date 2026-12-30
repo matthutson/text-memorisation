@@ -14,7 +14,7 @@ export default function PlaylistBar({ playlist, hasRounds, isPlaying }) {
   return (
     <section className="playlist" aria-label={`Playlist: ${name}`}>
       <div className="playlist-words">
-        <strong>{name}<span>{at + 1} of {count}</span></strong>
+        <strong><b>{name}</b><span>{at + 1} of {count}</span></strong>
         <span>Next: {next}</span>
       </div>
       {/* A tune is over in half a minute, so it can go round more than once */}

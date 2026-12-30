@@ -183,8 +183,23 @@
 .playlist { flex-shrink: 0; display: flex; align-items: center; gap: 4px; padding: 6px 12px 0; border-top: 1px solid var(--gray-a5); background: var(--color-panel-solid); color: var(--gray-12); }
 .playlist-words { flex: 1; min-width: 0; display: flex; flex-direction: column; padding-left: 4px; font-size: 14px; line-height: 20px; }
 .playlist-words > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.playlist-words strong { font-weight: 600; }
-.playlist-words strong span { margin-left: 8px; font-weight: 400; }
+.playlist-words strong { display: flex; font-weight: 600; }
+.playlist-words b { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: inherit; }
+.playlist-words strong span { flex: none; margin-left: 8px; font-weight: 400; }
 .playlist-words span { color: var(--gray-11); }
 .playlist .playlist-rounds { flex: 0 0 44px; padding: 0; }
 .playlist + .player, .playlist + div > .player { border-top: 0; }
+
+/* A project on the shelf stands out from a single tune, and opens to a list in order */
+.shelf-card.is-project { background: var(--accent-a3); border-color: var(--accent-a5); }
+.shelf-card button { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.project-about { margin: 0 0 12px; font-size: 16px; line-height: 24px; color: var(--gray-11); }
+.project-list { margin: 0 -8px; padding: 0; list-style: none; counter-reset: piece; }
+.project-list li { display: flex; align-items: flex-start; gap: 12px; padding: 12px 8px; border-radius: 10px; counter-increment: piece; }
+.project-list li:active { background: var(--gray-a3); }
+.project-list li::before { content: counter(piece); flex: 0 0 20px; font-size: 16px; line-height: 24px; color: var(--gray-11); font-variant-numeric: tabular-nums; }
+.project-list li > div { flex: 1; min-width: 0; }
+.project-name { display: flex; justify-content: space-between; gap: 12px; }
+.project-list strong { display: block; font-size: 16px; line-height: 24px; font-weight: 500; }
+.project-list span { display: block; font-size: 14px; line-height: 20px; color: var(--gray-11); }
+.project-list em { flex: 0 0 auto; font-size: 13px; line-height: 24px; font-style: normal; color: var(--accent-11); }

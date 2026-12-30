@@ -54,6 +54,8 @@ import { StatusItems } from './StatusMenu';
 import { playable } from '../utils/playlist';
 import { groupMine, markStatus, mightLike, statusOf } from '../utils/myTunes';
 import { findStarters } from '../data/starters';
+import { findProjects } from '../data/projects';
+import ProjectSheet from './ProjectSheet';
 import { commonnessOf } from '../data/commonness';
 import { FACETS, NO_FILTERS, passes, facetReader } from '../data/facets';
 import { isTuneOnly } from '../utils/tuneVersions';
@@ -531,6 +533,23 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
     }
   };
 
+  /** Several at once, onto the list of what to learn. Says so once if any don't keep */
+  const addToList = async (list) => {
+    const kept = [];
+    for (const song of list) {
+      try {
+        await updateText(song.id, { status: 'want' });
+        markStatus(song.id);
+        kept.push(song.id);
+      } catch (error) {
+        console.error('[HomePage] Could not save the list:', error);
+      }
+    }
+    setSongs(now => now.map(item => (kept.includes(item.id) ? { ...item, status: 'want' } : item)));
+    track('song.status', 'want.project');
+    if (kept.length < list.length) alert('Some of those couldn’t be saved. Check the connection and press it again.');
+  };
+
   const setCommonness = async (song, next) => {
     const previous = song.commonness;
     const put = (value) => setSongs(list => list.map(item => (item.id === song.id ? { ...item, commonness: value } : item)));
@@ -617,12 +636,21 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
 
   // Only for somebody looking around: once something is asked for, that is all there is
   const starters = useMemo(() => findStarters(songs).filter(({ song }) => kind.includes(song)), [songs, kind]);
+  const projects = useMemo(() => findProjects(songs), [songs]);
+  const shownProjects = projects.filter(project => kind.id === 'all' || kind.id === project.kind);
+  // Kept while one of its tunes is looked at, so that Back comes back to it
+  const [projectId, setProjectId] = useState(() => sessionStorage.getItem('project'));
+  const openProject = (id) => {
+    setProjectId(id);
+    if (id) { sessionStorage.setItem('project', id); track('project', id); } else sessionStorage.removeItem('project');
+  };
+  const project = projects.find(item => item.id === projectId);
   const suggestions = useMemo(
     () => (kind.id === 'mine' && !query && tuneNotes ? mightLike(songs, facetsOf, tuneNotes.sameTune) : []),
     [kind, query, songs, facetsOf, tuneNotes]
   );
   const [isWhyOpen, setIsWhyOpen] = useState(false);
-  const hasShelf = isShelfShown && kind.id !== 'mine' && starters.length > 0 && !search && !activeFilters.length && selectedTagId === 'all';
+  const hasShelf = isShelfShown && kind.id !== 'mine' && (starters.length > 0 || shownProjects.length > 0) && !search && !activeFilters.length && selectedTagId === 'all';
 
   // ---- Rendering ----
 
@@ -913,7 +941,7 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
       {!isShelfShown && (
         <button type="button" className="home-side-row" onClick={() => { setIsSidebarOpen(false); showShelf(true); window.scrollTo({ top: 0 }); }}>
           <Icon name="note" size={15} />
-          Good ones to start with
+          Good places to start
         </button>
       )}
     </Flex>
@@ -1073,7 +1101,7 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
               ))}
             </div>
           )}
-          {hasShelf && <StarterShelf starters={starters} link={songLink} onHide={() => showShelf(false)} />}
+          {hasShelf && <StarterShelf projects={shownProjects} onOpenProject={openProject} starters={starters} link={songLink} onHide={() => showShelf(false)} />}
           <Flex align="center" justify="between" mb="4" gap="3" wrap="wrap">
             <Heading size="3" color="gray" weight="medium">
               {selectedTagId === 'all'
@@ -1125,6 +1153,15 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
         </Box>
       </Flex>
 
+      {project && (
+        <ProjectSheet
+          project={project}
+          link={songLink}
+          onPlay={(name, list) => { onPlayList(name, list); track('playlist', `project.${project.id}`); }}
+          onAdd={addToList}
+          onClose={() => openProject(null)}
+        />
+      )}
       {isWhyOpen && <WhyDialog onClose={() => setIsWhyOpen(false)} />}
 
       {/* Song dialog */}
