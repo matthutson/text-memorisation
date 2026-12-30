@@ -16,6 +16,7 @@ import { exportCard } from '../utils/printCard';
 import { downloadScore } from '../utils/transposeXml';
 import { useScore } from '../hooks/useScore';
 import { useLesson } from '../hooks/useLesson';
+import AppearanceField from './AppearanceField';
 import LessonBar from './LessonBar';
 import CompareSheet from './CompareSheet';
 import { versionsToCompare } from '../utils/compareVersions';
@@ -1618,6 +1619,7 @@ export default function TextMemorisationApp({ initialText = '', isGuest = false,
                       <ControlButton onClick={printCard} style={{ flex: '0 0 44px' }}>Print a small card (A5)</ControlButton>
                     </div>
                   )}
+                  <AppearanceField />
                 </SettingsPanel>
               )}
             </div>

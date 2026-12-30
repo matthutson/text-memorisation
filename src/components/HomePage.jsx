@@ -49,6 +49,7 @@ import OriginsDialog from './OriginsDialog';
 import FilterSheet from './FilterSheet';
 import StarterShelf from './StarterShelf';
 import WhyDialog from './WhyDialog';
+import AppearanceField from './AppearanceField';
 import { StatusItems } from './StatusMenu';
 import { groupMine, markStatus, mightLike, statusOf } from '../utils/myTunes';
 import { findStarters } from '../data/starters';
@@ -789,6 +790,8 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
 
   const sidebar = (
     <Flex direction="column" gap="1" p="3">
+      {/* First, so that however many tags there are it's always to hand */}
+      <Box pb="4"><AppearanceField /></Box>
       <Flex align="center" justify="between" px="2" pb="2">
         <Text size="1" weight="bold" color="gray" style={{ textTransform: 'uppercase', letterSpacing: '0.08em' }}>
           Tags
@@ -899,11 +902,6 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
           Good ones to start with
         </button>
       )}
-      {/* A phone bar keeps to what a song needs, so the theme lives here */}
-      <button type="button" className="home-side-row home-theme-row" onClick={() => { onToggleDarkMode(); track('theme.toggle', 'sidebar'); }}>
-        <Icon name={isDarkMode ? 'sun' : 'moon'} size={15} />
-        {isDarkMode ? 'Light mode' : 'Dark mode'}
-      </button>
     </Flex>
   );
 
@@ -1351,11 +1349,15 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
           left: 0;
           z-index: 19;
           transform: translateX(-100%);
+          overflow-y: auto;
+          overscroll-behavior: contain;
+          /* Room to bring the last row up past a browser's own toolbar */
+          padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px));
           transition: transform 320ms var(--ctl-ease);
         }
         .home-sidebar.is-open { transform: translateX(0); }
         @media (min-width: 768px) {
-          .home-sidebar { position: sticky; top: var(--home-bar-height); transform: none; }
+          .home-sidebar { position: sticky; top: var(--home-bar-height); transform: none; overflow: visible; padding-bottom: 0; }
           .home-menu-button { display: none !important; }
           .home-scrim { display: none !important; }
         }
@@ -1371,7 +1373,6 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
         .home-card .home-song-menu { margin-top: -4px !important; }
         .home-card-foot { padding-right: 12px; }
         .home-card-tags { flex: 1; min-width: 0; overflow: hidden; }
-        .home-theme-row { display: none; }
         .home-side-row {
           display: flex;
           align-items: center;
@@ -1446,7 +1447,6 @@ export default function HomePage({ onPracticeText, selectedTagId = 'all', onSele
           /* The bar has room for the view switch or the tally, not both; the
              tally is in the drawer, which is a tap away either way. */
           .home-tally-button, .home-theme-button { display: none !important; }
-          .home-theme-row { display: flex; }
           /* The lines of the icon, not its empty edge, meet the margin */
           .home-menu-button { margin-left: -12px !important; }
           .home-sidebar .rt-Flex .rt-Flex { min-height: 44px; }

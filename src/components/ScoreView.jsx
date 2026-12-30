@@ -5,6 +5,7 @@ import { MAX_TEMPO, MAX_ZOOM, MIN_TEMPO, MIN_ZOOM } from '../hooks/useScore';
 import { formatSteps } from '../utils/chords';
 import { track } from '../utils/usage';
 import { Explain } from './Words';
+import AppearanceField from './AppearanceField';
 import { StatusMenu } from './StatusMenu';
 import './sessions.css';
 
@@ -68,6 +69,7 @@ export const ScoreSettings = ({ view, transpose, onTranspose, isSaving, onAdd, o
         <ControlButton className="ctl-remove" onClick={onRemove}>Remove</ControlButton>
       </ControlRow>
     </Field>}
+    <AppearanceField />
   </>
 );
 

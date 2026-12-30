@@ -8,6 +8,7 @@ import SessionPage from './components/SessionPage';
 import { getText, getCachedTags } from './utils/storage';
 import { isSignedIn, onAuthChange } from './utils/db';
 import { markOpened } from './utils/recentlyOpened';
+import { chooseAppearance, useAppearance } from './hooks/useAppearance';
 import { WordsProvider } from './components/Words';
 import './components/controls.css';
 import './components/sessions.css';
@@ -82,10 +83,7 @@ function App() {
     // Skip loading screen if we have cached data
     return !getCachedTags();
   });
-  const [isDarkMode, setIsDarkMode] = useState(() => {
-    const saved = localStorage.getItem('darkMode');
-    return saved ? JSON.parse(saved) : false;
-  });
+  const { isDarkMode } = useAppearance();
 
   // Seeing the app as a guest would. This is a view, not a lock: there is one
   // account, and it is the admin's.
@@ -149,16 +147,6 @@ function App() {
   }, [route, currentText]);
 
   useEffect(() => {
-    localStorage.setItem('darkMode', JSON.stringify(isDarkMode));
-    // Add or remove 'dark' class from document.documentElement
-    if (isDarkMode) {
-      document.documentElement.classList.add('dark');
-    } else {
-      document.documentElement.classList.remove('dark');
-    }
-  }, [isDarkMode]);
-
-  useEffect(() => {
     if (!isLoading) return;
     // Brief loading screen only on first visit (no cached data)
     const timer = setTimeout(() => {
@@ -167,9 +155,7 @@ function App() {
     return () => clearTimeout(timer);
   }, []);
 
-  const toggleDarkMode = () => {
-    setIsDarkMode(prev => !prev);
-  };
+  const toggleDarkMode = () => chooseAppearance(isDarkMode ? 'light' : 'dark');
 
   const handlePracticeText = (text) => {
     setCurrentText(text);
