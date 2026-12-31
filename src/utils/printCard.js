@@ -7,8 +7,8 @@
 // splits into two columns, until everything fits; a song too long for one card
 // is laid out over as many cards as it needs, each a whole A5 card.
 //
-// The card opens in its own tab as a preview with a Print button, so the same
-// page serves for printing on card and for saving a PDF.
+// The card opens as a page of its own with a Print button, so the same page
+// serves for printing on card and for saving a PDF.
 
 import { isChord, prefersFlats, transposeChordText, formatSteps } from './chords';
 import { scoresToSvg } from './scoreSvg';
@@ -345,10 +345,30 @@ const STYLES = `
 
   .empty { color: var(--soft); font-family: var(--sans); font-style: italic; }
 
+  /* With room, Print stays at the far end */
+  .bar button.primary { order: 1; }
+  .touch { display: none; }
+  @media (pointer: coarse) { .touch { display: inline; } }
+
+  /* On a phone the card is shown whole, however small, and the controls wrap */
+  @media screen {
+    body { overflow-x: hidden; }
+    .stage.is-shrunk { width: calc(100% / var(--shrink)); transform: scale(var(--shrink)); transform-origin: 0 0; }
+  }
+  @media screen and (max-width: 760px) {
+    .bar { flex-wrap: wrap; gap: 8px 16px; font-size: 16px; }
+    .bar .what { order: 1; flex: 1 0 100%; font-size: 13px; }
+    .bar label { order: 2; min-height: 44px; }
+    .bar select { height: 44px; font-size: 16px; }
+    .bar button { min-height: 44px; padding: 0 18px; }
+    .bar button.primary { order: 0; flex: 1; }
+    .tip { font-size: 13px; line-height: 20px; }
+  }
+
   @media print {
     body { background: none; }
     .bar, .tip { display: none; }
-    .stage { display: block; padding: 0; }
+    .stage { display: block; padding: 0; margin: 0 !important; }
     /* A hair under A5, so rounding never pushes a blank page out */
     .card { box-shadow: none; height: 209.5mm; page-break-after: always; break-after: page; }
     body[data-orientation="landscape"] .card { height: 147.5mm; }
@@ -493,6 +513,16 @@ const FIT_SCRIPT = `
       .forEach(function (score) { score.remove(); });
   }
 
+  // Shrunk for the screen only, after the card is laid out at its real size
+  function showWhole() {
+    var room = document.documentElement.clientWidth;
+    var shrink = Math.min(1, room / (first.offsetWidth + 32));
+    stage.style.setProperty('--shrink', shrink);
+    stage.classList.toggle('is-shrunk', shrink < 1);
+    stage.style.marginBottom = shrink < 1 ? -stage.offsetHeight * (1 - shrink) + 'px' : '';
+  }
+  window.addEventListener('resize', showWhole);
+
   function fit() {
     reset();
     // The words alone decide the type and the columns; the notation follows
@@ -557,6 +587,7 @@ const FIT_SCRIPT = `
         (columns === 2 ? 'two columns, ' : 'one column, ') + size + ' pt' +
         (narrowed ? ' (the lines are too long for two)' : '');
     }
+    showWhole();
   }
 
   window.fitCard = fit;
@@ -592,6 +623,7 @@ const FIT_SCRIPT = `
     document.body.classList.toggle('all-shown', !hide);
     fit();
   });
+  document.getElementById('back').addEventListener('click', function () { if (history.length > 1) history.back(); else window.close(); });
   document.getElementById('print').addEventListener('click', function () { window.print(); });
 
   var start = function () { fit(); if (location.hash === '#print') setTimeout(function () { window.print(); }, 150); };
@@ -663,6 +695,8 @@ export function cardHtml(song, { transpose = 0, visibility = 100, anchorWords = 
 <body data-columns="auto" data-orientation="portrait">
   ${drawings}
   <div class="bar">
+    <button id="back">Back</button>
+    <button class="primary" id="print">Print or save PDF</button>
     <div class="what"><b>${escape(title)}</b> · A5 card · <span id="fit-note"></span></div>
     ${hasChords ? '<label><input type="checkbox" id="chords-toggle" checked> Chords</label>' : '<input type="checkbox" id="chords-toggle" checked hidden>'}
     ${isHiding ? `<label><input type="checkbox" id="hiding-toggle" checked> Hide text (${shown}%)</label>` : ''}
@@ -681,9 +715,8 @@ export function cardHtml(song, { transpose = 0, visibility = 100, anchorWords = 
         <option value="2">Two columns</option>
       </select>
     </label>
-    <button class="primary" id="print">Print or save PDF</button>
   </div>
-  <p class="tip">In the print dialog choose paper size A5 and scale 100% (or “Actual size”), with headers and footers off.</p>
+  <p class="tip">In the print dialog choose paper size A5 and scale 100% (or “Actual size”), with headers and footers off.<span class="touch"> If the button opens nothing, press Share in your browser and choose Print.</span></p>
   <div class="stage">
     <article class="card">
       <header>
@@ -705,39 +738,38 @@ export function cardHtml(song, { transpose = 0, visibility = 100, anchorWords = 
 </html>`;
 }
 
-const fileSafe = (value) => String(value || 'song').replace(/[\\/:*?"<>|]+/g, '').trim() || 'song';
-
-const WAITING = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Preparing the card…</title></head>
-<body style="font:15px -apple-system,BlinkMacSystemFont,sans-serif;color:#52525b;display:grid;place-items:center;height:90vh;margin:0;background:#e7e5e0">
-Preparing the card…</body></html>`;
+const KEPT = 'card'; // what is to be printed, for the card's page to find
 
 /**
- * Open the song's A5 card in a new tab, ready to print or save as a PDF.
- * Must be called from a click, or the browser may block the new tab, so the
- * tab opens at once and the card follows once its notation is drawn. If the
- * tab is blocked the card is downloaded as an HTML file instead.
+ * Open the song's A5 card, ready to print or save as a PDF. It has a page of
+ * its own, at /card. On a phone that is in this same tab: phones block new tabs,
+ * and pause the one left behind while it is still drawing the notation.
  */
-export async function exportCard(song, options = {}) {
-  const tab = window.open('', '_blank');
-  if (tab) {
-    tab.document.write(WAITING);
-    tab.document.close();
-  }
+export function exportCard(song, options = {}) {
+  const { title, artist, content, strummingPattern, scores } = song || {};
+  localStorage.setItem(KEPT, JSON.stringify({ song: { title, artist, content, strummingPattern, scores }, options }));
+  const isPhone = window.matchMedia('(pointer: coarse)').matches;
+  if (isPhone || !window.open('/card', '_blank')) window.location.assign('/card');
+}
 
-  const scores = song?.scores?.length ? await scoresToSvg(song.scores, { transpose: options.scoreTranspose || 0 }) : [];
-  const html = cardHtml(song, { ...options, scores });
-  const url = URL.createObjectURL(new Blob([html], { type: 'text/html' }));
+const say = (text) => {
+  document.title = text;
+  document.body.innerHTML = '<p style="margin:0;padding:40vh 24px 0;text-align:center;font:16px/24px -apple-system,BlinkMacSystemFont,sans-serif;color:#52525b"></p>';
+  document.body.firstChild.textContent = text;
+};
 
-  if (tab && !tab.closed) {
-    tab.location.replace(url);
-  } else {
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `${fileSafe(song?.title)} (A5 card).html`;
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
+/** What /card does: draws the card that was asked for, in place of this page */
+export async function showCard() {
+  say('Preparing the card…');
+  try {
+    const { song, options } = JSON.parse(localStorage.getItem(KEPT));
+    const scores = song.scores?.length ? await scoresToSvg(song.scores, { transpose: options.scoreTranspose || 0 }) : [];
+    const html = cardHtml(song, { ...options, scores });
+    document.open();
+    document.write(html);
+    document.close();
+  } catch (error) {
+    console.error('[printCard] Could not make the card:', error);
+    say('The card couldn’t be made. Go back, and try it again from the song.');
   }
-  // The tab has its own copy once it has loaded
-  setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }

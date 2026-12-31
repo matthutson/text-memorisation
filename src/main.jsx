@@ -5,6 +5,7 @@ import './index.css'
 import App from './App.jsx'
 import { isSignedIn } from './utils/db'
 import { startHaptics } from './utils/haptics'
+import { showCard } from './utils/printCard'
 
 const openApp = () => {
   startHaptics()
@@ -17,7 +18,8 @@ const openApp = () => {
 
 // A tune's open page (seo/build.js) stays as it is for anyone not signed in
 const signInButton = document.querySelector('[data-open-app]')
-if (signInButton && !isSignedIn()) signInButton.addEventListener('click', openApp, { once: true })
+if (window.location.pathname === '/card') showCard()
+else if (signInButton && !isSignedIn()) signInButton.addEventListener('click', openApp, { once: true })
 else openApp()
 
 // Keeping a copy of the app for offline is only any use to somebody signed in,
