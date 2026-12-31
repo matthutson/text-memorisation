@@ -11,6 +11,7 @@ export function useLesson({ view, scoreId }) {
   const [isLooking, setIsLooking] = useState(false);
   const course = now?.course || 'page';
   const plans = useMemo(() => ({ page: planLesson(view.phrases), ear: planByEar(view.phrases) }), [view.phrases]);
+  const parts = useMemo(() => [...new Set(view.phrases.map(phrase => phrase.part))], [view.phrases]);
   const steps = plans[course];
   // Where each was left is kept apart
   const placeOf = (which) => (which === 'ear' ? `ear:${scoreId}` : scoreId);
@@ -25,11 +26,12 @@ export function useLesson({ view, scoreId }) {
     const next = Math.max(0, Math.min(plan.length - 1, index));
     // A speed set by hand on the slow steps is theirs, and is kept
     const pace = step && !step.rate && !step.isByHeart ? view.tempo : from.pace;
-    setNow({ scoreId, course: from.course, step: next, pace });
+    const item = plan[next];
+    // Coming back to a part finds it where it was left
+    setNow({ scoreId, course: from.course, step: next, pace, places: { ...from.places, [item.part]: next } });
     setIsLooking(false);
     saveLesson(placeOf(from.course), { step: next, pace });
     track(from.course === 'ear' ? 'ear' : 'lesson', String(next));
-    const item = plan[next];
     if (item.isByHeart) view.pause();
     view.setHasGap(Boolean(item.hasGap));
     view.setIsRepeatOn(true);
@@ -43,6 +45,16 @@ export function useLesson({ view, scoreId }) {
     go(left?.step || 0, { course: which, pace });
     if (which === 'ear') view.play(); // with nothing to read, there is only listening
   };
+
+  /** To the step that teaches this bit, or the one it is the same as */
+  const goTo = ({ sameAs, ...phrase }) => {
+    const { from, to } = sameAs || phrase;
+    const index = steps.findIndex(item => item.range?.from === from && item.range.to === to);
+    if (index >= 0 && index !== at) go(index);
+  };
+
+  /** To one part of the tune, or with null to the whole of it */
+  const goToPart = (part) => go(now.places?.[part] ?? steps.findIndex(item => item.part === part));
 
   const stop = ({ isDone = false } = {}) => {
     if (isDone) saveLesson(placeOf(course), { step: 0, pace: now.pace }); // from the top, if it's ever wanted again
@@ -64,7 +76,8 @@ export function useLesson({ view, scoreId }) {
   }, [isReady, wanted]);
 
   return {
-    canStart: view.isReady && view.phrases.length > 0, isOn, steps, at, step, go, start, stop,
+    canStart: view.isReady && view.phrases.length > 0, isOn, steps, at, step, go, goTo, start, stop,
+    sections: { parts, goToPart },
     hasBegun: Boolean(loadLesson(scoreId)?.step),
     isCovered: Boolean((step?.isByHeart || step?.isByEar) && !isLooking), isLooking,
     cover: !step?.isByEar ? 'Covered. You know more of it than you think.' : !view.isPlaying ? 'Press play, and listen' : view.isYourTurn ? 'Your turn' : 'Listen', setIsLooking

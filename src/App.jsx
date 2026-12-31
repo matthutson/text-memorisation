@@ -151,7 +151,8 @@ function App() {
     if (route.view === 'practice' && currentText?.id === route.songId && currentText.title) {
       document.title = `${currentText.title} — THE FOLK`;
     } else {
-      document.title = 'THE FOLK';
+      const page = { sets: 'Sets', sessions: 'Sessions' }[route.view];
+      document.title = page ? `${page} — THE FOLK` : 'THE FOLK';
     }
   }, [route, currentText]);
 

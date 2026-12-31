@@ -8,6 +8,8 @@ import { Explain } from './Words';
 import RepeatButton from './RepeatButton';
 import AppearanceField from './AppearanceField';
 import { StatusMenu } from './StatusMenu';
+import TuneMap from './TuneMap';
+import { barsLabel } from '../utils/lesson';
 import './sessions.css';
 
 const FilePicker = ({ label, onChange, disabled }) => (
@@ -16,8 +18,6 @@ const FilePicker = ({ label, onChange, disabled }) => (
     {label}
   </label>
 );
-
-const barsLabel = ({ from, to }) => (from === to ? `Bar ${from + 1}` : `Bars ${from + 1}–${to + 1}`);
 
 /** The score's settings, laid out like the settings for the words */
 export const ScoreSettings = ({ view, transpose, onTranspose, isSaving, onAdd, onDownload, onRemove, isGuest = false }) => (
@@ -58,7 +58,7 @@ export const ScoreSettings = ({ view, transpose, onTranspose, isSaving, onAdd, o
       <Field label="Repeating" wide>
         <ControlRow>
           <ControlButton onClick={() => { view.setLoopRange(null); track('music.loop', 'whole'); }}>
-            {barsLabel(view.loop)}: back to the whole tune
+            {barsLabel(view.loop, view.bars)}: back to the whole tune
           </ControlButton>
         </ControlRow>
       </Field>
@@ -235,7 +235,7 @@ const LoopHandles = ({ bars, loop, barAt, onChange, scrollerRef }) => {
         aria-valuemin={1}
         aria-valuemax={bars[bars.length - 1].index + 1}
         aria-valuenow={shown[end] + 1}
-        aria-valuetext={`Bar ${shown[end] + 1}`}
+        aria-valuetext={barsLabel({ from: shown[end], to: shown[end] }, bars)}
         onPointerDown={(event) => {
           if (event.button > 0 || holdRef.current) return;
           event.preventDefault();
@@ -268,7 +268,7 @@ const LoopHandles = ({ bars, loop, barAt, onChange, scrollerRef }) => {
       ))}
       {handle('from')}
       {handle('to')}
-      {draft && <div className="loop-label" role="status" style={{ top: lines[0].top - 44 }}>{barsLabel(shown)}</div>}
+      {draft && <div className="loop-label" role="status" style={{ top: lines[0].top - 44 }}>{barsLabel(shown, bars)}</div>}
     </>
   );
 };
@@ -368,6 +368,7 @@ export const ScorePage = ({ view, scrollerRef, sheetRef, error, onPress, title, 
         )}
         {!isPlain && info}
         {error && <p role="alert" style={{ margin: 16, color: 'var(--red-11)' }}>{error}</p>}
+        {lesson?.step?.isByEar && <TuneMap view={view} lesson={lesson} />}
         <div className={`score-stage${lesson?.isCovered ? ' is-covered' : ''}${lesson?.step?.isByEar ? ' is-ear' : ''}`} data-cover={lesson?.isCovered ? lesson.cover : undefined} data-turn={view.isYourTurn || undefined}>
           <div ref={sheetRef} className="score-sheet" onClick={onPress} />
           {view.loop && !view.isStretching && (

@@ -1,13 +1,22 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import { VitePWA } from 'vite-plugin-pwa'
+import { headTags, HOME_DATA, TITLE } from './seo/site.js'
 
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [
     react(),
+    {
+      name: 'site-head',
+      transformIndexHtml: (html) => ({
+        html: html.replace(/<title>[^<]*<\/title>/, `<title>${TITLE}</title>`),
+        tags: headTags({ data: HOME_DATA }).map(tag => ({ ...tag, injectTo: 'head' }))
+      })
+    },
     VitePWA({
       registerType: 'autoUpdate',
+      injectRegister: false, // main.jsx does it, once somebody is signed in
       workbox: {
         // Cache all static assets
         maximumFileSizeToCacheInBytes: 5 * 1024 * 1024, // 5 MB
@@ -79,11 +88,8 @@ export default defineConfig({
         background_color: '#ffffff',
         display: 'standalone',
         icons: [
-          {
-            src: 'vite.svg',
-            sizes: 'any',
-            type: 'image/svg+xml'
-          }
+          { src: 'icon.svg', sizes: 'any', type: 'image/svg+xml' },
+          { src: 'icon-512.png', sizes: '512x512', type: 'image/png' }
         ]
       }
     })

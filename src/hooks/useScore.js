@@ -34,13 +34,18 @@ const clampZoom = (zoom) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, zoom));
 /** Every bar as a box, in pixels from the corner of the sheet */
 const measureBoxes = (osmd) => {
   const px = UNIT_PX * osmd.Zoom;
-  return (osmd.GraphicSheet?.MeasureList || []).flatMap((staves, index) => {
+  const list = osmd.GraphicSheet?.MeasureList || [];
+  const isUpbeat = (staves) => Boolean(staves.find(measure => measure)?.parentSourceMeasure.ImplicitMeasure);
+  const hasCounted = !list.every(isUpbeat); // without a time signature none of them is
+  return list.flatMap((staves, index) => {
     const drawn = staves.filter(measure => measure?.PositionAndShape);
     if (!drawn.length) return [];
     const first = drawn[0].PositionAndShape;
     const last = drawn[drawn.length - 1].PositionAndShape;
     return [{
       index,
+      // As printed on the page. An upbeat isn't counted.
+      number: hasCounted && isUpbeat(drawn) ? null : drawn[0].parentSourceMeasure.getPrintedMeasureNumber(),
       staves: drawn,
       left: first.AbsolutePosition.x * px,
       right: (first.AbsolutePosition.x + first.Size.width) * px,
@@ -84,6 +89,7 @@ export function useScore({ score, scoreKey, isShown, transpose, screenKind, onPl
   const osmdRef = useRef(null);
   const playerRef = useRef(null);
   const pinchRef = useRef(null);
+  const barWatchersRef = useRef(new Set());
   // Which bar was being looked at, so a redraw in another key or without the
   // tab comes back to it
   const placeRef = useRef(null);
@@ -211,6 +217,7 @@ export function useScore({ score, scoreKey, isShown, transpose, screenKind, onPl
           timeline: layOut(osmd),
           bpm,
           onTurn: (isTheirs) => { if (!isStale) setIsYourTurn(isTheirs); },
+          onBar: (bar) => { if (!isStale) barWatchersRef.current.forEach(tell => tell(bar)); },
           onStep: (step) => { if (!isStale) { pointAt(player, step); keepCursorInView(); } },
           goesAgain: () => (roundRef.current < roundsRef.current ? Boolean(++roundRef.current) : false),
           onEnd: () => {
@@ -273,6 +280,7 @@ export function useScore({ score, scoreKey, isShown, transpose, screenKind, onPl
     const scroller = scrollerRef.current;
     const element = osmdRef.current?.cursor?.cursorElement;
     if (!scroller || !element || pinchRef.current) return;
+    if (getComputedStyle(element).visibility === 'hidden') return; // covered up, so there is nothing to follow
     const view = scroller.getBoundingClientRect();
     const box = element.getBoundingClientRect();
     if (!box.height || (box.top >= view.top + 8 && box.bottom <= view.bottom - view.height * 0.15)) return;
@@ -452,6 +460,13 @@ export function useScore({ score, scoreKey, isShown, transpose, screenKind, onPl
     if (playerRef.current) playerRef.current.hasGap = next;
   };
 
+  /** Be told each time another bar is reached, without the whole page being drawn again for it */
+  const watchBar = useCallback((tell) => {
+    const watchers = barWatchersRef.current;
+    watchers.add(tell);
+    return () => watchers.delete(tell);
+  }, []);
+
   /** The bar under a point on the screen, for a handle being dragged */
   const barAt = (clientX, clientY) => {
     const sheet = sheetRef.current;
@@ -493,7 +508,7 @@ export function useScore({ score, scoreKey, isShown, transpose, screenKind, onPl
     play, pause, toStart, goToPoint,
     tempo, writtenTempo, setTempo, hasGap, setHasGap, isYourTurn,
     isRepeatOn, setIsRepeatOn, hasClick, toggleClick,
-    bars, phrases, isStretching, loop, isLoopNarrowed: Boolean(loop && range), setLoopRange, barAt, hasTab, isTabShown, toggleTab,
+    bars, phrases, watchBar, isStretching, loop, isLoopNarrowed: Boolean(loop && range), setLoopRange, barAt, hasTab, isTabShown, toggleTab,
     zoom, naturalZoom, slideZoom, commitZoom: letGo, zoomTo
   };
 }

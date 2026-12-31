@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
+    "build": "vite build && node seo/run.js",
     "lint": "eslint .",
     "preview": "vite preview",
     "fetch-songs": "node --env-file-if-exists=.env scripts/song-fetcher.mjs"

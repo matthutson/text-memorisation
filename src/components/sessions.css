@@ -146,6 +146,17 @@
 .lesson-foot { display: flex; gap: 8px; }
 .lesson-foot .ctl-button { flex: 1 1 0; }
 .lesson-foot .ctl-button.is-on { flex-grow: 2; }
+.lesson-about { flex: 0 0 auto; min-height: 44px; margin-left: auto; padding: 0 8px; border: 0; background: none; color: var(--accent-11); font: inherit; font-size: 14px; cursor: pointer; }
+.lesson-about:focus-visible { outline: 2px solid var(--accent-8); border-radius: 8px; }
+.lesson-parts { margin: 0 0 8px; overflow-x: auto; border-radius: 10px; scrollbar-width: none; }
+.lesson-parts .is-many { width: max-content; min-width: 100%; }
+.lesson-parts .is-many .ctl-button { flex: 1 0 44px; touch-action: pan-x pan-y; }
+.ear-intro + .ear-intro { margin-top: 12px; }
+.ear-idea { margin-top: 28px; }
+.ear-idea h3 { margin: 0 0 4px; font-size: 16px; line-height: 24px; font-weight: 700; }
+.ear-practice { margin: 12px 0 0; padding: 12px 14px; border-radius: 12px; background: var(--accent-a3); font-size: 16px; line-height: 24px; }
+.ear-practice strong { display: block; font-size: 13px; line-height: 20px; color: var(--accent-11); }
+.ear-thanks { margin: 32px 0 4px; font-size: 14px; line-height: 20px; color: var(--gray-11); }
 .lesson + .player { border-top: 0; }
 .lesson-list { margin: 0; padding: 0; list-style: none; }
 .lesson-list button { width: 100%; min-height: 48px; padding: 8px 12px; border: 0; border-radius: 10px; background: none; color: inherit; font: inherit; font-size: 16px; text-align: left; cursor: pointer; }
@@ -204,8 +215,25 @@
 .project-list span { display: block; font-size: 14px; line-height: 20px; color: var(--gray-11); }
 .project-list em { flex: 0 0 auto; font-size: 13px; line-height: 24px; font-style: normal; color: var(--accent-11); }
 
+/* The tune in its parts and bits, over the covered page */
+.tune-map { margin: 16px 8px 0; scroll-margin-top: 12px; }
+.tune-map-now { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 12px; margin: 0 0 8px; font-size: 16px; line-height: 24px; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
+.tune-map-now strong { color: var(--ink); }
+.tune-map-bar { margin-left: auto; }
+.tune-map-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.tune-map-row + .tune-map-row { margin-top: 6px; }
+.tune-map-part { flex: 0 0 16px; font-size: 14px; font-weight: 600; color: var(--ink-soft); }
+.tune-map-row button { position: relative; flex: 1 1 60px; display: grid; place-content: center; min-height: 52px; padding: 4px 4px 12px; border: 2px solid transparent; border-radius: 10px; background: var(--paper-button); color: var(--ink-soft); font: inherit; font-size: 14px; line-height: 18px; text-align: center; font-variant-numeric: tabular-nums; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.tune-map-row button.is-in { border-color: var(--accent-9); color: var(--ink); font-weight: 600; }
+.tune-map-row button:focus-visible { outline: 2px solid var(--accent-8); outline-offset: 2px; }
+.tune-map-row small { font-size: 12px; line-height: 14px; font-weight: 400; white-space: nowrap; }
+.tune-map-row i { position: absolute; left: 6px; right: 6px; bottom: 5px; display: flex; gap: 3px; }
+.tune-map-row b { flex: 1; height: 4px; border-radius: 2px; background: currentColor; opacity: 0.2; }
+.tune-map-row b.is-now { background: var(--accent-9); opacity: 1; }
+
 /* By ear, whose turn it is is the only thing on the page, so it's said large */
-.score-stage.is-ear.is-covered::after { place-items: center; min-height: 200px; font-size: 28px; line-height: 36px; font-weight: 700; color: var(--ink); transition: background-color 160ms ease-out; }
+.score-stage.is-ear.is-covered { height: 180px; margin: 12px 8px 0; overflow: hidden; }
+.score-stage.is-ear.is-covered::after { place-items: center; font-size: 28px; line-height: 36px; font-weight: 700; color: var(--ink); transition: background-color 160ms ease-out; }
 .score-stage.is-ear[data-turn]::after { background: var(--accent-9); color: #fff; }
 
 /* A set: each tune under the last, with the change between them */

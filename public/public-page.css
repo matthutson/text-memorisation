@@ -1,0 +1,20 @@
+/* The open page for a tune, before the app is there */
+:root { color-scheme: light dark; --ink: #1c2024; --soft: #60646c; --paper: #fff; --panel: #f0f0f3; --link: #0d74ce; }
+@media (prefers-color-scheme: dark) { :root { --ink: #edeef0; --soft: #b0b4ba; --paper: #111113; --panel: #212225; --link: #70b8ff; } }
+#public-page { min-height: 100vh; background: var(--paper); color: var(--ink); font: 16px/24px -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
+#public-page header { display: flex; align-items: center; justify-content: space-between; max-width: 680px; margin: 0 auto; padding: 12px 20px; }
+#public-page header a { color: inherit; font-weight: 700; text-decoration: none; line-height: 44px; }
+#public-page button { min-height: 44px; padding: 0 20px; border: 0; border-radius: 10px; background: var(--panel); color: inherit; font: inherit; cursor: pointer; }
+#public-page main { max-width: 680px; margin: 0 auto; padding: 16px 20px 64px; }
+#public-page h1 { margin: 0; font-size: 28px; line-height: 36px; }
+#public-page h2 { margin: 32px 0 8px; font-size: 18px; line-height: 28px; }
+#public-page p { margin: 0; }
+#public-page .lead, #public-page span, #public-page dt { color: var(--soft); }
+#public-page dl { margin: 20px 0 0; }
+#public-page dl div { display: flex; gap: 16px; padding: 10px 0; border-bottom: 1px solid var(--panel); }
+#public-page dt { flex: 0 0 88px; }
+#public-page dd { margin: 0; }
+#public-page main a { color: var(--link); }
+#public-page ul { margin: 8px 0 0; padding: 0; list-style: none; }
+#public-page li { padding: 10px 0; }
+#public-page a:focus-visible, #public-page button:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }

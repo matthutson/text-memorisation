@@ -207,9 +207,10 @@ export class TunePlayer {
   hasGap = false; // whether to leave room after each time round the loop to play it back
   loop = null;   // { start, end } in quarter notes
   step = 0;      // where the playhead stands
+  bar = null;    // the bar of the page being heard
 
-  constructor({ audio, fiddle, timeline, bpm, onStep, onEnd, onTurn, goesAgain }) {
-    Object.assign(this, { audio, fiddle, timeline, bpm, onStep, onEnd, onTurn, goesAgain });
+  constructor({ audio, fiddle, timeline, bpm, onStep, onEnd, onTurn, onBar, goesAgain }) {
+    Object.assign(this, { audio, fiddle, timeline, bpm, onStep, onEnd, onTurn, onBar, goesAgain });
   }
 
   // ---- What is heard when ----
@@ -261,6 +262,7 @@ export class TunePlayer {
     let arrived = null;
     while (this.shown.length && this.shown[0].time <= now + 0.02) arrived = this.shown.shift();
     if (arrived) { this.step = arrived.index; this.onStep?.(this.step); }
+    if (this.onBar) this.tellBar(now);
     if (this.endsAt !== null && now >= this.endsAt) {
       this.halt();
       this.fiddle.rest();
@@ -268,6 +270,16 @@ export class TunePlayer {
       this.onEnd?.();
     }
   };
+
+  /** Say which bar of the page is being heard, or in the gap, answered */
+  tellBar(now) {
+    const { steps, bars } = this.timeline;
+    const at = this.isTheirs
+      ? this.loop.start + Math.max(0, ((now + 0.02 - this.gap.begin) * this.bpm) / 60)
+      : steps[this.step]?.at ?? 0;
+    const bar = bars.findLast(item => item.start <= at + TINY)?.index ?? null;
+    if (bar !== this.bar) { this.bar = bar; this.onBar(bar); }
+  }
 
   /**
    * When the loop starts again after ending at `time`. The bars gone round may
@@ -297,7 +309,7 @@ export class TunePlayer {
         .forEach(beat => this.fiddle.click(from + (beat.at - start) * perQuarter, beat.isFirst));
     }
     const to = from + (end - start) * perQuarter + from - time;
-    this.gap = { from: time, to };
+    this.gap = { from: time, begin: from, to };
     return to;
   }
 
@@ -328,6 +340,8 @@ export class TunePlayer {
     this.isPlaying = false;
     this.shown = [];
     this.endTurn();
+    this.bar = null;
+    this.onBar?.(null);
   }
 
   endTurn() {
